@@ -125,12 +125,13 @@ namespace DCE_Manager
         private Map_UI_Section _secSky;             // bandeau de la section météo (clic = replie la section sur une ligne)
         private Map_UI_Section _secOpts;            // bandeau de la section "Debug and flight plans"
         private Panel _optsPanel;
-        private CheckBox _chkMissionDebug, _chkTrPlayers, _chkTrAI;
+        private CheckBox _chkMissionDebug, _chkTrPlayers;       // _chkTrPlayers = traces de vol de tout le monde (campL.flightTrack)
         private bool _syncOpts;
         private Map_UI_Section _secStats;           // bandeau de la section "Mission content" (groupes, unités, prune, modules), sous la météo
         private Panel _statsPanel;
         private RichTextBox _statsBox;              // texte sélectionnable (copier / coller)
         private int _statsWantH = 100;
+        private bool _accordion;                    // vrai pendant qu'on referme les autres sections (évite que leurs événements Toggled relancent la boucle)
         private Map_UI_FlightList _flightList;
         // Liste des vols : bandeau repliable + liste qui s'agrandit PAR-DESSUS les autres blocs (sans les pousser) + filtres
         private const int FlightListH = 85;             // hauteur de la liste repliée (comme avant)
@@ -220,6 +221,8 @@ namespace DCE_Manager
             _justGenerated = justGenerated;
 
             BuildUi();
+            BuildDrawPanel();                       // outils de dessin (voir Map_UI_Form.Draw.cs)
+            Map_MagVar.Setup(_view, _campaign);
 
             _loading = true;
             bool startActive = StartInActive();
@@ -281,6 +284,7 @@ namespace DCE_Manager
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
             Size = new Size((int)(area.Width * 0.9), (int)(area.Height * 0.9));
             MinimumSize = new Size(1000, 600);
+            Icon = Main_Form.Instance != null ? Main_Form.Instance.Icon : Icon;     // même icône de fenêtre que la fenêtre principale
             KeyPreview = true;
             KeyDown += (s, e) =>
             {
@@ -309,6 +313,8 @@ namespace DCE_Manager
             _view.WaypointDropped += OnWaypointDropped;
             _view.WaypointInsertRequested += OnWaypointInsertRequested;
             _view.WaypointDeleteRequested += OnWaypointDeleteRequested;
+            _view.PackageOf = n => { Map_Flight pf = _missionData == null ? null : _missionData.Flights.FirstOrDefault(q => q.Name == n); return pf == null || pf.Package < 0 ? "" : "Pack " + pf.Package + " (" + pf.Side + ")"; };
+            HookGroupMove();
             _view.GroundClicked += OnGroundClicked;
             _view.GroundDismissed += () => { if (_groundInfo != null && !_groundInfo.IsDisposed && _groundInfo.Visible) _groundInfo.Hide(); };
 
@@ -339,7 +345,7 @@ namespace DCE_Manager
             // Pistes (carte Map seulement) : tirer les bords à la main, ou saisir les valeurs exactes. Rien n'est écrit avant Save.
             if (!_missionMode)
             {
-                _chkRunEdit = MakeToggle("\u25AC", 2);
+                _chkRunEdit = MakeToggle("▬", 2);
                 _chkRunEdit.Location = new Point(184, 2);
                 _chkRunEdit.CheckedChanged += (s, e) => _view.RunwayEdit = _chkRunEdit.Checked;
                 tip.SetToolTip(_chkRunEdit, "EDIT RUNWAYS\nClick a base, then drag the white round handles at the ends of its runway to change its length and heading (the other end stays in place). Drag the small square in the middle to move the whole runway. Zoom in if the runway is too small to grab. Nothing is written until you click Save.");
@@ -354,7 +360,7 @@ namespace DCE_Manager
             }
 
             // Places d'hélicoptère (parkAlertSAR) : carte Map pour tous ; carte de mission pour le CampaignMaker (elle change aussi les hélicos du .miz)
-            if (!_missionMode || ParamConf.UserLevel == UserLevel.CampaignMaker)
+            
             {
                 // Barre cachée tant que le bouton de la bande de gauche n'est pas enfoncé
                 _parkBar = new Panel { Dock = DockStyle.Top, Height = 100, Visible = false };
@@ -379,7 +385,7 @@ namespace DCE_Manager
 
             // "+" et poubelle : posés sur la première ligne vide de la liste (voir PlaceListButtons)
             _btnAdd = new Button { Text = "+", Width = 30, FlatStyle = FlatStyle.System, Font = new Font("Segoe UI", 10f, FontStyle.Bold), Visible = false };
-            _btnTrash = new Button { Text = "\uD83D\uDDD1", Width = 30, FlatStyle = FlatStyle.System, Font = new Font("Segoe UI Emoji", 9f), Visible = false };
+            _btnTrash = new Button { Text = "🗑", Width = 30, FlatStyle = FlatStyle.System, Font = new Font("Segoe UI Emoji", 9f), Visible = false };
             _btnAdd.Click += (s, e) => AddSquad();
             _btnTrash.Click += (s, e) => DeleteSelected();
             tip.SetToolTip(_btnAdd, "Add a squadron on this base (a copy of the selected one, or of a squadron of the same side), then you edit it. Written in the file only when you click Save.");
@@ -457,12 +463,12 @@ namespace DCE_Manager
                 _view.Resize += (s, e) => PlaceOverlays();
 
                 _secSky = new Map_UI_Section { Title = "Weather and sun", Size = new Size(410, 24), Expanded = false };
-                _secSky.Toggled += (s, e) => PlaceOverlays();
+                _secSky.Toggled += (s, e) => SectionToggled(_secSky);
                 _view.Controls.Add(_secSky);
                 _secSky.BringToFront();
 
-                _secStats = new Map_UI_Section { Title = "Mission content", Size = new Size(410, 24), Visible = false, Expanded = true };
-                _secStats.Toggled += (s, e) => PlaceOverlays();
+                _secStats = new Map_UI_Section { Title = "Mission content", Size = new Size(410, 24), Visible = false, Expanded = false };
+                _secStats.Toggled += (s, e) => SectionToggled(_secStats);
                 _view.Controls.Add(_secStats);
                 _secStats.BringToFront();
                 _statsPanel = new Panel { Size = new Size(410, 100), Visible = false, BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
@@ -473,28 +479,24 @@ namespace DCE_Manager
                 _statsPanel.BringToFront();
 
                 _secOpts = new Map_UI_Section { Title = "Debug and flight plans", Size = new Size(410, 24), Visible = false, Expanded = false };
-                _secOpts.Toggled += (s, e) => PlaceOverlays();
+                _secOpts.Toggled += (s, e) => SectionToggled(_secOpts);
                 _view.Controls.Add(_secOpts);
                 _secOpts.BringToFront();
-                _optsPanel = new Panel { Size = new Size(410, 96), Visible = false, BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+                _optsPanel = new Panel { Size = new Size(410, 70), Visible = false, BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
                 _chkMissionDebug = new CheckBox { Text = "Debug mode of this mission", AutoSize = true, Location = new Point(10, 9), Enabled = false };
-                _chkTrPlayers = new CheckBox { Text = "Record the flights of the players", AutoSize = true, Location = new Point(10, 36), Enabled = false };
-                _chkTrAI = new CheckBox { Text = "Record the flights of the AI", AutoSize = true, Location = new Point(10, 63), Enabled = false };
+                _chkTrPlayers = new CheckBox { Text = "Record the flights (everyone)", AutoSize = true, Location = new Point(10, 36), Enabled = false };
                 var optTip = new ToolTip { AutoPopDelay = 25000, InitialDelay = 300, ReshowDelay = 100, ShowAlways = true };
-                optTip.SetToolTip(_chkMissionDebug, "DEBUG MODE OF THE MISSION\nThe [\"debug\"] value of campL in the camp_status.lua stored inside the .miz (l10n/DEFAULT). It is written in the .miz when you click \"Save modification\" (CampaignMaker). Grey: this .miz has no camp_status.lua.");
-                optTip.SetToolTip(_chkTrPlayers, "TRACES OF THE PLAYERS (in DCS)\nThe [\"" + Map_MissionStats.KeyTracePlayers + "\"] value of campL in the camp_status.lua stored inside the .miz. It is written in the .miz when you click \"Save modification\" (CampaignMaker). It does not change this map.");
-                optTip.SetToolTip(_chkTrAI, "TRACES OF THE AI (in DCS)\nThe [\"" + Map_MissionStats.KeyTraceAI + "\"] value of campL in the camp_status.lua stored inside the .miz. It is written in the .miz when you click \"Save modification\" (CampaignMaker). It does not change this map.");
+                optTip.SetToolTip(_chkMissionDebug, "DEBUG MODE OF THE MISSION\nThe [\"debug\"] value of campL in the camp_status.lua stored inside the .miz (l10n/DEFAULT). It is written in the .miz when you click \"Save modification\". Grey: this .miz has no camp_status.lua.");
+                optTip.SetToolTip(_chkTrPlayers, "FLIGHT TRACES (in DCS)\nThe [\"" + Map_MissionStats.KeyFlightTrack + "\"] value of campL in the camp_status.lua stored inside the .miz. It records the flights of everyone (players and AI). It is written in the .miz when you click \"Save modification\". It does not change this map.");
                 _chkMissionDebug.CheckedChanged += (s, e) => CampBoolChanged(_chkMissionDebug, Map_MissionStats.KeyDebug);
-                _chkTrPlayers.CheckedChanged += (s, e) => CampBoolChanged(_chkTrPlayers, Map_MissionStats.KeyTracePlayers);
-                _chkTrAI.CheckedChanged += (s, e) => CampBoolChanged(_chkTrAI, Map_MissionStats.KeyTraceAI);
+                _chkTrPlayers.CheckedChanged += (s, e) => CampBoolChanged(_chkTrPlayers, Map_MissionStats.KeyFlightTrack);
                 _optsPanel.Controls.Add(_chkMissionDebug);
                 _optsPanel.Controls.Add(_chkTrPlayers);
-                _optsPanel.Controls.Add(_chkTrAI);
                 _view.Controls.Add(_optsPanel);
                 _optsPanel.BringToFront();
 
                 _secRadio = new Map_UI_Section { Title = "Radio presets", Size = new Size(410, 24), Visible = false, Expanded = false };
-                _secRadio.Toggled += (s, e) => { PlaceOverlays(); if (_secRadio.Expanded) RebuildRadioPanel(_shownFlight); };
+                _secRadio.Toggled += (s, e) => { SectionToggled(_secRadio); if (_secRadio.Expanded) RebuildRadioPanel(_shownFlight); };
                 _view.Controls.Add(_secRadio);
                 _secRadio.BringToFront();
                 _radioPanel = new Map_UI_FastPanel { Size = new Size(410, 100), Visible = false, BackColor = Color.FromArgb(250, 250, 250), BorderStyle = BorderStyle.FixedSingle };
@@ -508,9 +510,9 @@ namespace DCE_Manager
                 _radioPanel.BringToFront();
 
                 // Contrôle du fichier mission (CampaignMaker, qui est le seul à pouvoir le modifier) : réduit au départ, juste un chiffre et un panneau d'avertissement
-                if (ParamConf.UserLevel == UserLevel.CampaignMaker)
+
                 {
-                    _btnIssues = new Button { Size = new Size(70, 28), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI Symbol", 10f, FontStyle.Bold), Text = "\u2714 0" };
+                    _btnIssues = new Button { Size = new Size(70, 28), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI Symbol", 10f, FontStyle.Bold), Text = "✔ 0" };
                     _btnIssues.FlatAppearance.BorderColor = Color.Silver;
                     _btnIssues.Click += (s, e) => { _issuesPanel.Visible = !_issuesPanel.Visible; PlaceIssues(); };
 
@@ -564,7 +566,7 @@ namespace DCE_Manager
             _chkSpawn.CheckedChanged += (s, e) => _view.SetDrawingsVisible("spawn", _chkSpawn.Checked);
             hint(_chkSpawn, "Wargame spawn areas", "Show or hide the wargame spawn areas (Init\\Wargame\\wargame_spawn.miz): yellow lines = roads, green = forest, brown = mountain, grey = town / base.");
 
-            _chkAaa = MakeToggle("\u2739", nextY());
+            _chkAaa = MakeToggle("✹", nextY());
             _chkAaa.Checked = true;
             _chkAaa.CheckedChanged += (s, e) => _view.SetDrawingsVisible("aaa", _chkAaa.Checked && _chkAaa.Enabled);
             hint(_chkAaa, "AAA zones", "Show or hide the AAA zones (trigger zones AAA_ZONE_BLUE_* / AAA_ZONE_RED_* of the mission). Zones that overlap are drawn as ONE hatched area to avoid. The colour is the side that DEFENDS the zone.");
@@ -577,11 +579,19 @@ namespace DCE_Manager
             hint(_chkLabels, "Labels", "Show or hide ALL the names written on the map: bases, ground groups, zones, texts of the mission drawings. Untick for a clean map.");
             strip.Controls.Add(_chkLabels);
 
-            if (!_missionMode || ParamConf.UserLevel == UserLevel.CampaignMaker)
+            // Le globe = quadrillage UTM (la même icône sur les autres cartes)
+            var chkUtm = MakeToggle("\U0001F310", nextY());
+            chkUtm.CheckedChanged += (s, e) => _view.ShowUtm = chkUtm.Checked;
+            hint(chkUtm, "UTM grid", "Show the UTM grid like the DCS mission editor: lines every 1, 10 or 100 km depending on the zoom, numbers in km, UTM zone and latitude band at the bottom left. The dashed blue line is the border between two UTM zones. Replaces the plain X/Y grid while it is on.");
+            strip.Controls.Add(chkUtm);
+
+            
             {
-                _chkWebRunways = MakeToggle("\U0001F310", nextY());
+                // Icône dessinée : ═ (la piste) + un petit maillon de chaîne (le lien web)
+                _chkWebRunways = MakeToggle("", nextY());
+                _chkWebRunways.Paint += (s, e) => DrawWebRunwaysIcon(_chkWebRunways, e);
                 _chkWebRunways.CheckedChanged += (s, e) => { if (!_syncWeb) SetWebRunways(_chkWebRunways.Checked); };
-                hint(_chkWebRunways, "Runways from the web", "Ignore the local runway data (db_airbases and your own settings) and draw the real runways of the web data (OurAirports) instead. Untick to go back to the local data. Nothing is written until you click Save: then your own runway settings are removed and the web data is kept for this map (db_airbases itself is never changed). A base with no web runway nearby keeps its local runways.");
+                hint(_chkWebRunways, "Runways from the web", "Ignore the local runway data (db_airbases and your own settings) and draw the real runways of the web data (OurAirports) instead: position, heading and length. Untick to go back to the local data. Nothing is written until you click Save: then your own runway settings are removed and the web data is kept for this map (db_airbases itself is never changed). A base with no web runway nearby keeps its local runways.");
                 strip.Controls.Add(_chkWebRunways);
             }
 
@@ -608,23 +618,23 @@ namespace DCE_Manager
                 // Éléments au sol : rien d'affiché au départ, on coche pour les voir
                 gapY();
                 bool cm = ParamConf.UserLevel == UserLevel.CampaignMaker;
-                _chkGroundHidden = MakeToggle("H", nextY());
+                _chkGroundHidden = MakeToggle("H", cm ? nextY() : 0);
                 _chkGroundHidden.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
-                hint(_chkGroundHidden, "Hidden groups", "Also show the ground groups that are marked hidden in the mission file (['hidden'] = true: DCE hides them on the F10 map).\nOnly for CampaignMaker, or when Debug is on in conf_mod.lua; grey otherwise. They use the same blue / red icons as the other ground elements.");
-                strip.Controls.Add(_chkGroundHidden);
+                hint(_chkGroundHidden, "Hidden groups", "Also show the ground groups that are marked hidden in the mission file (['hidden'] = true: DCE hides them on the F10 map).\nOnly for CampaignMaker. They use the same blue / red icons as the other ground elements.");
+                if (cm) strip.Controls.Add(_chkGroundHidden);
                 _chkGroundHidden.CheckedChanged += (s, e) => ShowHiddenGroundChanged();
 
-                _chkGround = MakeToggle("\u25A3", nextY());
+                _chkGround = MakeToggle("▣", nextY());
                 hint(_chkGround, "Ground elements", "Show all the ground elements that are not hidden in the mission. Nothing is shown until you tick this." + (cm ? " It ticks / unticks the blue and red buttons together." : " Only your side is shown.")
                     + "\nIcons: square = vehicle, wide rectangle = armor, triangle up = air defense, ring = radar, circle + barrel = artillery, cross = infantry, diamond = static, triangle down = static aircraft, hollow square = FARP, hull = ship, big rectangle = carrier."
                     + "\nClick an element to see its name and all its fields (copyable).");
                 strip.Controls.Add(_chkGround);
                 if (cm)
                 {
-                    _chkGroundBlue = MakeToggle("\u25A3", nextY());
+                    _chkGroundBlue = MakeToggle("▣", nextY());
                     _chkGroundBlue.ForeColor = Color.FromArgb(30, 90, 200);
                     hint(_chkGroundBlue, "Blue ground elements", "CampaignMaker: show only the blue ground elements.");
-                    _chkGroundRed = MakeToggle("\u25A3", nextY());
+                    _chkGroundRed = MakeToggle("▣", nextY());
                     _chkGroundRed.ForeColor = Color.FromArgb(200, 40, 40);
                     hint(_chkGroundRed, "Red ground elements", "CampaignMaker: show only the red ground elements.");
                     strip.Controls.Add(_chkGroundBlue);
@@ -657,7 +667,7 @@ namespace DCE_Manager
                 _chkThreats.CheckedChanged += (s, e) => _view.SetDrawingsVisible("threats", _chkThreats.Checked);
                 hint(_chkThreats, "Threat ranges", "Show or hide the range of the SAM sites that are not hidden in the mission (blue / red = side). Ranges are approximate maximums.");
 
-                _chkShips = MakeToggle("\u2693", 0);
+                _chkShips = MakeToggle("⚓", 0);
                 _chkShips.CheckedChanged += (s, e) => _view.SetDrawingsVisible("ships", _chkShips.Checked);
                 hint(_chkShips, "Ship routes", "Show or hide the planned routes of the ships (dashed lines with an arrow for the direction; light blue = blue ships, light red = red ships). Hidden at the start: tick to see them.");
 
@@ -665,7 +675,7 @@ namespace DCE_Manager
                 _chkRadars.CheckedChanged += (s, e) => _view.SetDrawingsVisible("radars", _chkRadars.Checked && _chkRadars.Enabled);
                 hint(_chkRadars, "Radar coverage", "Show or hide the radar coverage: ground EWR (circle) and AWACS (oval that follows its orbit; E-3C, EC-121 and E-2D, each with its own range). Light blue = blue side, light red = red side. Ranges are approximate maximums. Hidden at the start: tick to see them.");
 
-                _chkMove = MakeToggle("\u270E", 0);
+                _chkMove = MakeToggle("✎", 0);
                 _chkMove.CheckedChanged += (s, e) =>
                 {
                     _view.AllowMove = _chkMove.Checked;
@@ -676,7 +686,7 @@ namespace DCE_Manager
                 };
                 hint(_chkMove, "Edit waypoints (pencil mode)", "Select a flight, then drag one of its waypoints. In this mode you can also change the padlock of a waypoint.\nThe time of the padlocked waypoint (by default the first IP, else the target) is kept: the takeoff time moves (not earlier than 5 min after the mission start), then the speeds adapt. Orange leg = speed beyond the plan speeds, yellow / black stripes = impossible (more than 25 % beyond). After that waypoint the speeds stay as planned and the landing time moves.\nNothing is written in the mission until you press Save modification.");
 
-                var btnResetPlan = MakeToolButton("\u21B6", 0);
+                var btnResetPlan = MakeToolButton("↶", 0);
                 btnResetPlan.Click += (s, e) => ResetMovedWaypoints();
                 hint(btnResetPlan, "Undo all moves", "Put all the moved waypoints back where they were.");
 
@@ -744,12 +754,12 @@ namespace DCE_Manager
             btnRebuild.Click += (s, e) => RebuildBackground();
             hint(btnRebuild, "Rebuild web map", "Download and calibrate the web map again.");
 
-            var btnArea = MakeToolButton("\u2316", 0);
+            var btnArea = MakeToolButton("⌖", 0);
             btnArea.Location = new Point(1044, 3);
             btnArea.Click += (s, e) => _view.LoadVisibleArea();
             hint(btnArea, "Load visible area", "Download the map tiles of what you see now, even far from the conflict zone (coarse tiles if it is too big: more than 100 tiles). Then zoom in on this area and the detailed tiles come by themselves. If you look somewhere else, nothing is loaded: click this button again.");
 
-            var btnDetail = MakeToolButton("\u229E", 0);
+            var btnDetail = MakeToolButton("⊞", 0);
             btnDetail.Location = new Point(1082, 3);
             btnDetail.Click += (s, e) => _view.ForceDetailHere();
             hint(btnDetail, "Detail now", "Load the detailed tiles of the zoom level you are at, right now. By default the map skips some zoom levels while you zoom (smoother): the finest level of the style and the base map are always shown, the levels in between use the level just below. Click here when the map looks blurry at this zoom. It stays until you change the zoom level; you can move the map meanwhile.");
@@ -785,7 +795,7 @@ namespace DCE_Manager
 
             _btnSave = new Button { Text = "Save", Location = new Point(4, 6), Size = new Size(170, 32) };
             _btnSave.Click += (s, e) => SaveCurrentMode();
-            hint(_btnSave, "Save", "Write in the campaign files: the squadrons of the viewed list (Init or Active) and the runway changes made on this map.");
+            hint(_btnSave, "Save", "Write in the campaign files: the squadrons of the viewed list (Init or Active), the runway changes and the drawings made on this map.");
             _btnQuit = new Button { Text = "Quit", Location = new Point(180, 6), Size = new Size(80, 32) };
             _btnQuit.Click += (s, e) => Close();      // OnFormClosing pose la question s'il reste des changements non sauvés
             hint(_btnQuit, "Quit", "Close the map. If squadron changes are not saved, you will be asked what to do.");
@@ -799,7 +809,7 @@ namespace DCE_Manager
             {
                 _btnSaveWpt = new Button { Text = "Save modification", Location = new Point(180, 6), Size = new Size(170, 32), Enabled = false };
                 _btnSaveWpt.Click += (s, e) => SaveMovedWaypoints();
-                hint(_btnSaveWpt, "Save modification", "Write the changes made on the map in the mission file (.miz): moved waypoints and the number of aircraft of flights. The original is copied next to it the first time (<name>.wpt_backup). CampaignMaker only; enabled once something was changed.");
+                hint(_btnSaveWpt, "Save modification", "Write the changes made on the map in the mission file (.miz): moved waypoints, the number of aircraft of flights and the drawings. The original is copied next to it the first time (<name>.wpt_backup). Enabled once something was changed.");
                 _btnQuit.Location = new Point(356, 6);
                 bottomButtons.Width = 446;
                 bottomButtons.Controls.Add(_btnSaveWpt);
@@ -809,6 +819,46 @@ namespace DCE_Manager
             bottomBar.Controls.Add(_lblStatus);       // Fill d'abord, puis Right
             bottomBar.Controls.Add(bottomButtons);
             Controls.Add(bottomBar);
+        }
+
+        // Accordéon : quand une section des cartes (météo, contenu, debug, radio, dessin) s'ouvre, les autres se ferment.
+        // Fermer la section ouverte ne touche à rien : on peut donc tout fermer. _accordion évite que la fermeture des autres relance la boucle.
+        private void SectionToggled(Map_UI_Section s)
+        {
+            if (s != null && s.Expanded && !_accordion)
+            {
+                _accordion = true;
+                try
+                {
+                    foreach (Map_UI_Section o in new[] { _secSky, _secStats, _secOpts, _secRadio, _secDraw })
+                        if (o != null && !ReferenceEquals(o, s) && o.Expanded) o.Expanded = false;
+                }
+                finally { _accordion = false; }
+            }
+            PlaceOverlays();
+        }
+
+        // Icône "Runways from the web" : deux traits ═ (la piste) et, en bas à droite, un petit maillon de chaîne (le lien web)
+        private static void DrawWebRunwaysIcon(Control c, PaintEventArgs e)
+        {
+            Color col = c.Enabled ? c.ForeColor : SystemColors.GrayText;
+            Graphics g = e.Graphics;
+            var oldMode = g.SmoothingMode;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var thick = new Pen(col, 2.5f))
+            using (var thin = new Pen(col, 1.6f))
+            {
+                g.DrawLine(thick, 5, 8, 22, 8);
+                g.DrawLine(thick, 5, 14, 22, 14);
+
+                var old = g.Transform;
+                g.TranslateTransform(23f, 23f);
+                g.RotateTransform(-45f);
+                g.DrawEllipse(thin, -8.5f, -2.8f, 9.5f, 5.6f);
+                g.DrawEllipse(thin, -1.0f, -2.8f, 9.5f, 5.6f);
+                g.Transform = old;
+            }
+            g.SmoothingMode = oldMode;
         }
 
         private static Button MakeButton(string text, int x, int width)
@@ -869,6 +919,8 @@ namespace DCE_Manager
             if (_dirtyActive) parts.Add("Active");
             if (Map_RunwayData.HasPending) parts.Add("Runways");
             if (ParkAnyDirty) parts.Add("Park spots");
+            bool drawPending = !_missionMode && _drawDirty && DrawCanSave;      // formes de la carte Map pas encore écrites dans base_mission.miz
+            if (drawPending) parts.Add("Drawings");
             if (parts.Count > 0)
                 flag = "   *unsaved (" + string.Join(" + ", parts.ToArray()) + ")";
 
@@ -876,9 +928,9 @@ namespace DCE_Manager
             if (_missionMode && _missionFile != "")
                 file = "   -   " + Path.GetFileName(_missionFile) + " (" + Path.GetFileName(Path.GetDirectoryName(_missionFile)) + ")";
 
-            Text = (_missionMode ? "Mission map - " : "Map - ") + _campaign + file + (_readOnly ? "   (read only)" : "") + flag;
+            Text = "DCE_Manager - Validated by GC-22   -   " + (_missionMode ? "MAP Mission Briefing - " : "MAP Campaign - ") + _campaign + file + (_readOnly ? "   (read only)" : "") + flag;
             _btnSave.Text = "Save";
-            _btnSave.Enabled = !_readOnly || (!_missionMode && (Map_RunwayData.HasPending || ParkAnyDirty));
+            _btnSave.Enabled = !_readOnly || (!_missionMode && (Map_RunwayData.HasPending || ParkAnyDirty || drawPending));
         }
 
         private void UpdateButtons()

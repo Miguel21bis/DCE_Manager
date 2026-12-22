@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -92,11 +92,12 @@ namespace DCE_Manager
             _presetOrig.Clear();
             _presetUnits.Clear();
             _presetFirst.Clear();
-            _pendingRemove.Clear();
+            ClearPendingRemove();               // + historique Ctrl+Z vidé, liste des vols refaite
             if (_pendingCamp.Count > 0) { _pendingCamp.Clear(); LoadMissionDebugBox(_missionFile); }
             foreach (Map_Flight pf in _missionData.Flights) pf.PendingUnitPos = null;
             UpdateFlightTools();
 
+            DiscardDrawChanges();
             _view.SetDrawings("plans", Map_Flights.BuildPlans(VisibleFlights()));
             _view.SetDrawingsVisible("plans", _chkPlans.Checked);
             RefreshRadars();
@@ -144,7 +145,7 @@ namespace DCE_Manager
 
         private void FillWpEdit(Map_Flight f, int index)
         {
-            bool show = ParamConf.UserLevel == UserLevel.CampaignMaker && f != null && index >= 0 && index < f.Waypoints.Count && index < f.Times.Length;
+            bool show = f != null && index >= 0 && index < f.Waypoints.Count && index < f.Times.Length;
             _wpCard.Editable = show;
             if (_cmbStart != null && show && index == 0)
             {
@@ -252,7 +253,6 @@ namespace DCE_Manager
             if (_briefBox == null) return;
 
             _briefPart = "";
-            _btnDatacard.Enabled = f != null;
 
             Map_MissionData d = _missionData;
             string general = d == null ? "" : d.BriefingGeneral;
@@ -301,7 +301,7 @@ namespace DCE_Manager
             try
             {
                 double start = _missionData == null ? 0 : _missionData.StartTime;
-                using (var dlg = new Map_UI_DatacardForm(Map_Datacard.Render(_shownFlight, start, _briefPart, _background != null ? _background.Proj : null), _shownFlight.Title))
+                using (var dlg = new Map_UI_DatacardForm(Map_Datacard.Render(_shownFlight, start, _briefPart, _background != null ? _background.Proj : _view.MagProj, _missionData == null ? null : _missionData.Flights, _airbases, _view.MagTheatre, _view.MagDate), _shownFlight.Title))
                     dlg.ShowDialog(this);
             }
             catch (Exception ex)
@@ -314,7 +314,7 @@ namespace DCE_Manager
         private void ResizeFlightHost()
         {
             if (_flightHost == null) return;
-            _flightHost.AutoScrollMinSize = new Size(0, (_flightInfo != null && _flightInfo.Visible ? _flightInfo.Height : 0) + (_toolsPanel != null ? _toolsPanel.Height : 0) + (_unitsPanel != null && _unitsPanel.Visible ? _unitsPanel.PreferredSize.Height : 0) + _wpTitle.Height + _wpList.Height + 8 + _wpCard.Height + 16);
+            _flightHost.AutoScrollMinSize = new Size(0, (_flightInfo != null && _flightInfo.Visible ? _flightInfo.Height : 0) + (_toolsPanel != null ? _toolsPanel.Height : 0) + (_unitsPanel != null && _unitsPanel.Visible ? _unitsPanel.PreferredSize.Height : 0) + _wpTitle.Height + _wpList.Height + (_coordPanel != null ? _coordPanel.Height : 0) + (_renPanel != null ? _renPanel.Height : 0) + 8 + _wpCard.Height + 16);
         }
 
         // Clic sur la carte -> même chose dans l'autre sens (liste vide = clic dans le vide : plus de sélection)
@@ -485,11 +485,13 @@ namespace DCE_Manager
         {
             if (_secSky == null || _sky == null || _tglLeft == null) return;
 
+            if (_secDraw != null && !_tglLeft.Checked) { _secDraw.Visible = false; _drawPanel.Visible = false; }
+
             bool on = _tglLeft.Checked;
             _secSky.Visible = on;
             if (!on) { _sky.Visible = false; if (_secStats != null) { _secStats.Visible = false; _statsPanel.Visible = false; } if (_secOpts != null) { _secOpts.Visible = false; _optsPanel.Visible = false; } if (_secRadio != null) _secRadio.Visible = false; if (_radioPanel != null) _radioPanel.Visible = false; return; }
 
-            int y = 10;
+            int y = 10 + Map_UI_View.BrandHeight;
             _secSky.Location = new Point(10, y);
             y += _secSky.Height + 2;
 
@@ -550,6 +552,20 @@ namespace DCE_Manager
                     _radioPanel.Location = new Point(10, y);
                     _radioPanel.Height = Math.Max(120, Math.Min(_radioWantH, _view.Height - y - 12));      // jamais plus haut que la carte : sinon la liste défile
                     y += _radioPanel.Height + 6;
+                }
+            }
+
+            // Outils de dessin
+            if (_secDraw != null)
+            {
+                _secDraw.Visible = true;
+                _drawPanel.Visible = _secDraw.Expanded;
+                _secDraw.Location = new Point(10, y);
+                y += _secDraw.Height + 2;
+                if (_secDraw.Expanded)
+                {
+                    _drawPanel.Location = new Point(10, y);
+                    y += _drawPanel.Height + 6;
                 }
             }
         }

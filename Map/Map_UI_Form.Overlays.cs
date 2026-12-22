@@ -22,7 +22,7 @@ namespace DCE_Manager
             _presetOrig.Clear();
             _presetUnits.Clear();
             _presetFirst.Clear();
-            SetGroup("mission", Map_Drawings.Load(_campaign), _chkDrawings, true);
+            SetGroup("mission", Map_Drawings.Load(_campaign, true).Where(d => d.Name == null || !_drawNative.Contains(d.Name)).ToList(), _chkDrawings, true); 
             SetGroup("zones", Map_Drawings.LoadWargameZones(_campaign, _radioActive.Checked), _chkZones, true);
             SetGroup("spawn", Map_Drawings.LoadWargameSpawn(_campaign), _chkSpawn, false);
             if (!_missionMode) LoadAaa(Path.Combine(ParamConf.PATH_SavedGames_DCS, @"Mods\tech\DCE\Missions\Campaigns", _campaign, "Init", "base_mission.miz"));
@@ -37,10 +37,11 @@ namespace DCE_Manager
                 _chkRadars.Checked = false;                                 // zones radar : à cocher pour les voir
 
                 // Groupes "hidden" : cachés au départ ; le bouton H (debug / CampaignMaker) les ajoute. Les boutons suivent la liste affichée.
-                bool hiddenAllowed = ParamConf.UserLevel == UserLevel.CampaignMaker || IsDebugOn();
+                bool hiddenAllowed = ParamConf.UserLevel == UserLevel.CampaignMaker;
                 _chkGroundHidden.Enabled = hiddenAllowed && data.HiddenGround.Count > 0;
                 _chkGroundHidden.Checked = false;
                 _view.SetGround(data.Ground, data.GroundGroups);
+                _view.SetPilots(data.Pilots);
                 bool hasBlue = data.Ground.Any(u => !u.Red), hasRed = data.Ground.Any(u => u.Red);
                 _chkGround.Enabled = data.Ground.Count > 0;
                 _chkGroundNames.Enabled = data.Ground.Count > 0;
@@ -58,6 +59,8 @@ namespace DCE_Manager
                 RefreshRadars();
 
                 _missionFile = data.Source;
+                CheckMissionFileBusy();         // fichier mission ouvert / bloqué ailleurs : on prévient (une fois par fichier)
+                LoadDrawItems(false);           // les dessins et marqueurs déjà écrits dans ce .miz (palette de dessin)
                 LoadAaa(data.Source);           // zones AAA du .miz affiché
                 _fileIssues = string.IsNullOrEmpty(_missionFile) || _btnIssues == null ? new List<Map_Issue>() : Map_Drawings.CheckMission(_missionFile);
                 RefreshIssues();
@@ -138,7 +141,7 @@ namespace DCE_Manager
             List<Map_Issue> errors = all.Where(x => x.Error).ToList();
             List<Map_Issue> infos = all.Where(x => !x.Error).ToList();
 
-            _btnIssues.Text = (all.Count > 0 ? "\u26A0 " : "\u2714 ") + all.Count;
+            _btnIssues.Text = (all.Count > 0 ? "⚠ " : "✔ ") + all.Count;
             _btnIssues.ForeColor = errors.Count > 0 ? Color.Firebrick : (all.Count > 0 ? Color.DarkOrange : Color.SeaGreen);
             _btnIssues.BackColor = all.Count > 0 ? Color.FromArgb(255, 244, 214) : Color.White;
 
@@ -221,20 +224,16 @@ namespace DCE_Manager
             if (_chkMissionDebug == null) return;
             bool hasFile;
             bool? v = Map_MissionStats.ReadCampBool(miz, Map_MissionStats.KeyDebug, out hasFile);
-            bool? tp = Map_MissionStats.ReadCampBool(miz, Map_MissionStats.KeyTracePlayers, out hasFile);
-            bool? ta = Map_MissionStats.ReadCampBool(miz, Map_MissionStats.KeyTraceAI, out hasFile);
+            bool? ft = Map_MissionStats.ReadCampBool(miz, Map_MissionStats.KeyFlightTrack, out hasFile);
             _syncOpts = true;
-            bool canEdit = hasFile && ParamConf.UserLevel == UserLevel.CampaignMaker;   // l'écriture passe par "Save modification" (CampaignMaker)
+            bool canEdit = hasFile;   // l'écriture passe par "Save modification"
             _chkMissionDebug.Enabled = canEdit;
             _chkTrPlayers.Enabled = canEdit;
-            _chkTrAI.Enabled = canEdit;
             _campOrig[Map_MissionStats.KeyDebug] = v == true;
-            _campOrig[Map_MissionStats.KeyTracePlayers] = tp != false;
-            _campOrig[Map_MissionStats.KeyTraceAI] = ta != false;
+            _campOrig[Map_MissionStats.KeyFlightTrack] = ft == true;
             _pendingCamp.Clear();
             _chkMissionDebug.Checked = v == true;
-            _chkTrPlayers.Checked = tp != false;   // variable absente = traces actives (seul "false" les coupe)
-            _chkTrAI.Checked = ta != false;
+            _chkTrPlayers.Checked = ft == true;   // variable absente = pas de traces (seul "true" les active)
             _syncOpts = false;
         }
 

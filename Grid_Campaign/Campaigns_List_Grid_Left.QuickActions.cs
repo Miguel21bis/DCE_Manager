@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -21,6 +21,7 @@ namespace DCE_Manager
     //
     // Clic gauche : lance l'action. Clic droit sur ▶ (CampaignMaker seulement) : petite fenêtre
     // "Launch options" (voir LaunchOptions_Form). Les options ne valent que pour CE lancement : rien n'est retenu.
+    // Cette fenêtre propose aussi les missions de test (voir RunTestMissionAsync).
     public partial class CampaignGridLeft
     {
         private int _lastQuickActionsMouseX = -1;
@@ -212,16 +213,25 @@ namespace DCE_Manager
             if (zone == 0)
             {
                 bool scanRelief = false;
+                string testName = null;
 
                 if (isRight)
                 {
-                    using (var optionsForm = new LaunchOptions_Form(name))
+                    using (var optionsForm = new LaunchOptions_Form(name, folderPath))
                     {
                         if (optionsForm.ShowDialog(_mainForm) != DialogResult.OK)
                             return;   // fenêtre fermée ou Cancel : rien ne démarre
 
                         scanRelief = optionsForm.ScanRelief;
+                        testName = optionsForm.SelectedTest;   // null = "Launch" normal
                     }
+                }
+
+                // Bouton "Test mission" : on lance le test et on s'arrête là (ni First Mission, ni wargame, ni débriefing)
+                if (testName != null)
+                {
+                    await RunTestMissionAsync(name, folderPath, testName);
+                    return;
                 }
 
                 await LaunchFirstMissionAsync(row, name, folderPath, scanRelief);
@@ -271,7 +281,7 @@ namespace DCE_Manager
         // luaScriptName : uniquement pour les .bat hors convention BAT_xxx.lua (ex: Debriefing,
         // qui appelle Debrief_Master.lua directement) - laisser null pour First/Skip.
         // scanRelief : option de lancement (clic droit sur ▶), transmise au runner puis à ScriptsMod.
-        private async Task RunScriptsModInteractiveAsync(string campaignName, string folderPath, string batFileName, string luaScriptName = null, bool scanRelief = false)
+        public async Task RunScriptsModInteractiveAsync(string campaignName, string folderPath, string batFileName, string luaScriptName = null, bool scanRelief = false)
         {
             string batPath = Path.Combine(folderPath, batFileName);
 
@@ -286,6 +296,186 @@ namespace DCE_Manager
             // Que la mission ait été générée ou que l'utilisateur ait fermé en cours de route,
             // on rafraîchit la liste (nombre de missions, bouton Skip, icône Debriefing... peuvent avoir changé).
             await LoadCampaignsAsync(selectCampaignName: campaignName);
+        }
+
+        // ---- Mission de test (clic droit sur ▶ > Launch options > Test mission) ----
+
+        private const string TestOutcomeMarker = "##DCEM_OUTCOME##";
+        private const int TestMissionTimeoutMinutes = 15;
+        private bool _testMissionRunning = false;
+
+        // Lance ScriptsMod.<version>\BAT_TestMission.lua comme SkipMission (dossier courant = dossier de la campagne,
+        // DCEM_MACHINE_MODE = 1) avec DCEM_TEST_MISSION = <nom du test>. Le script ne pose aucune question.
+        // Résultat lu dans la sortie : ##DCEM_OUTCOME##SUCCESS|<chemin du .miz>  ou  ##DCEM_OUTCOME##FAILED|<message>.
+        // Le .miz produit est <titre>_TEST_<nom>.miz à côté de la campagne : jamais traité comme _ongoing.miz.
+        // On ne pose PAS DCEM_EXE_PATH (EventsTracker ne peut donc pas rendre la main pour un débriefing),
+        // et on ne touche ni au wargame ni à la liste des campagnes : rien ne change dans la campagne.
+        private async Task RunTestMissionAsync(string campaignName, string folderPath, string testName)
+        {
+            if (_testMissionRunning)
+                return;
+
+            string title = "Test mission - " + testName;
+
+            ScriptsModBatParser.LaunchInfo launchInfo = ScriptsModBatParser.Parse("", folderPath, "BAT_TestMission.lua");
+
+            if (launchInfo == null)
+            {
+                MessageBox.Show(_mainForm,
+                    "Init\\path.bat was not found or cannot be read.\r\n\r\nCheck the Init folder of this campaign, then try again.",
+                    title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            string scriptPath = Path.GetFullPath(Path.Combine(folderPath, launchInfo.Arguments));
+
+            if (!File.Exists(scriptPath))
+            {
+                MessageBox.Show(_mainForm,
+                    "BAT_TestMission.lua was not found:\r\n" + scriptPath + "\r\n\r\nUpdate ScriptsMod, then try again.",
+                    title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!File.Exists(launchInfo.ExePath))
+            {
+                MessageBox.Show(_mainForm,
+                    "luae.exe was not found:\r\n" + launchInfo.ExePath + "\r\n\r\nCheck the DCS path in Options, then try again.",
+                    title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            launchInfo.EnvironmentVariables["DCEM_MACHINE_MODE"] = "1";
+            launchInfo.EnvironmentVariables["DCEM_TEST_MISSION"] = testName;
+
+            var lastLines = new List<string>();                    // dernières lignes de sortie, pour expliquer un arrêt sans résultat
+            string outcome = null;
+            var outcomeSeen = new TaskCompletionSource<bool>();
+            var exited = new TaskCompletionSource<bool>();
+            bool timedOut = false;
+            string startError = null;
+            DateTime startedAt = DateTime.Now;
+
+            var bridge = new ProcessConsoleBridge();
+
+            bridge.OutputReceived += (line, isError) =>
+            {
+                string text = line.Trim();
+
+                if (!isError && text.StartsWith(TestOutcomeMarker))
+                {
+                    if (outcome == null)
+                        outcome = text.Substring(TestOutcomeMarker.Length);
+
+                    outcomeSeen.TrySetResult(true);
+                    return;
+                }
+
+                lastLines.Add(text);
+                if (lastLines.Count > 12)
+                    lastLines.RemoveAt(0);
+            };
+
+            bridge.ProcessExited += ok => exited.TrySetResult(true);
+
+            _testMissionRunning = true;
+            _mainForm.UseWaitCursor = true;
+
+            try
+            {
+                bridge.Start(launchInfo.ExePath, launchInfo.Arguments, folderPath, launchInfo.EnvironmentVariables);
+
+                Task done = await Task.WhenAny(outcomeSeen.Task, exited.Task, Task.Delay(TimeSpan.FromMinutes(TestMissionTimeoutMinutes)));
+
+                if (done == outcomeSeen.Task)
+                    await Task.WhenAny(exited.Task, Task.Delay(5000));   // résultat reçu : on laisse 5 s au script pour finir (rapport), sinon on le coupe
+                else if (done != exited.Task)
+                    timedOut = true;
+            }
+            catch (Exception ex)
+            {
+                startError = ex.Message;
+            }
+            finally
+            {
+                bridge.Dispose();                  // tue luae.exe s'il tourne encore
+                _mainForm.UseWaitCursor = false;
+                _testMissionRunning = false;
+            }
+
+            FormUtils.LogRegister("TestMission | " + campaignName + " | " + testName + " | " + (outcome ?? (timedOut ? "timeout" : "no result")));
+
+            if (startError != null)
+            {
+                MessageBox.Show(_mainForm, "The test could not start:\r\n\r\n" + startError, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            string message;
+            MessageBoxIcon icon = MessageBoxIcon.Warning;
+
+            if (outcome != null)
+            {
+                int bar = outcome.IndexOf('|');
+                string status = (bar < 0 ? outcome : outcome.Substring(0, bar)).Trim().ToUpperInvariant();
+                string detail = bar < 0 ? "" : outcome.Substring(bar + 1).Trim();
+
+                if (status == "SUCCESS")
+                {
+                    // Le script écrit un chemin relatif au dossier de la campagne (ex: ../NAM-Blue 22.7_TEST_Ailier.miz) : on le complète avant de tester
+                    string fullPath = detail;
+                    try { fullPath = Path.GetFullPath(Path.Combine(folderPath, detail)); } catch { }
+
+                    message = "The test mission was built:\r\n\r\n" + fullPath;
+                    icon = MessageBoxIcon.Information;
+
+                    if (!File.Exists(fullPath))
+                        message += "\r\n\r\nWarning: this file was not found. Check the path written by the script.";
+                }
+                else if (status == "FAILED")
+                {
+                    message = "The test mission failed:\r\n\r\n" + detail;
+                }
+                else
+                {
+                    message = "Unexpected result from the script:\r\n\r\n" + outcome;
+                }
+            }
+            else if (timedOut)
+            {
+                message = "The test did not finish in " + TestMissionTimeoutMinutes + " minutes. It was stopped.";
+            }
+            else
+            {
+                message = "The script ended without a result.";
+
+                if (lastLines.Count > 0)
+                    message += "\r\n\r\nLast lines of the script:\r\n" + string.Join("\r\n", lastLines.ToArray());
+            }
+
+            // Rapport : seulement s'il a été écrit pendant CE lancement (sinon c'est celui d'un test précédent)
+            string reportPath = Path.Combine(folderPath, "Debug", "TestMission_" + testName + "_report.txt");
+            bool hasReport = File.Exists(reportPath) && File.GetLastWriteTime(reportPath) >= startedAt.AddSeconds(-2);
+
+            if (!hasReport)
+            {
+                MessageBox.Show(_mainForm, message, title, MessageBoxButtons.OK, icon);
+                return;
+            }
+
+            DialogResult answer = MessageBox.Show(_mainForm, message + "\r\n\r\nOpen the report?", title, MessageBoxButtons.YesNo, icon);
+
+            if (answer != DialogResult.Yes)
+                return;
+
+            try
+            {
+                Process.Start(new ProcessStartInfo(reportPath) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(_mainForm, "The report could not be opened:\r\n" + reportPath + "\r\n\r\n" + ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         // Texte d'infobulle (en anglais, comme le reste de l'UI visible) pour l'icône

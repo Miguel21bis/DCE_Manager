@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -19,6 +19,7 @@ namespace DCE_Manager
     // Quand on zoome, la vue demande le bon niveau de zoom : les tuiles déjà en cache s'affichent tout de suite,
     // les autres sont téléchargées une par une en arrière-plan (jamais plus de MaxWanted tuiles à la fois).
     // Le fond de base reste dessiné dessous : si une tuile manque ou n'est pas encore arrivée, on voit la version floue.
+    // Si le serveur refuse (403 / 429), le téléchargement s'arrête : la vue montre un message (voir Map_Web.CurrentProblem).
     internal class Map_Detail : IDisposable
     {
         private const int MaxWanted = 150;      // tuiles visibles demandées en même temps
@@ -50,7 +51,7 @@ namespace DCE_Manager
         private long _stamp;
         private volatile List<Map_Tile> _drawList = new List<Map_Tile>();
 
-        // Appelé depuis le thread de téléchargement quand une tuile arrive
+        // Appelé depuis le thread de téléchargement quand une tuile arrive (ou quand le serveur refuse : la vue redessine et montre le message)
         public event Action Changed;
 
         public List<Map_Tile> DrawList { get { return _drawList; } }
@@ -178,6 +179,8 @@ namespace DCE_Manager
                     else if (!_failed.Contains(v.Key)) _missing.Add(v.Key);
                 }
 
+                FormUtils.LogRegister("DIAG Update | zoom " + zd + " (base " + _z + "), " + visible.Count + " visibles, " + _missing.Count + " a telecharger");
+
                 // Trop de tuiles en mémoire : on libère les plus anciennes qui ne sont pas à l'écran
                 if (_cache.Count > MaxCache)
                 {
@@ -252,7 +255,7 @@ namespace DCE_Manager
                         if (!File.Exists(file))
                         {
                             Directory.CreateDirectory(Path.GetDirectoryName(file));
-                            Map_Web.Download(Map_Web.TileUrl(_style, zoom, tx, ty), file);
+                            Map_Web.DownloadTile(_style, Map_Web.TileUrl(_style, zoom, tx, ty), file);
                             Thread.Sleep(80);
                         }
 
@@ -270,6 +273,14 @@ namespace DCE_Manager
                         Action changed = Changed;
                         if (changed != null) changed();
                         Thread.Sleep(4);        // laisse respirer l'interface entre deux tuiles
+                    }
+                    catch (Map_TileRefusedException)
+                    {
+                        // Le serveur refuse (403 / 429) : on s'arrête là, sans marquer la tuile "échouée" (elle sera redemandée plus tard).
+                        // La vue est prévenue : elle affiche le message à la place des tuiles.
+                        Action refused = Changed;
+                        if (refused != null) refused();
+                        return;
                     }
                     catch (Exception ex)
                     {

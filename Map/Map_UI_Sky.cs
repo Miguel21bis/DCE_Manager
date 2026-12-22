@@ -76,7 +76,8 @@ namespace DCE_Manager
                 d.StartSec = Num(Get(root, "start_time"), 28800);
 
                 // En campagne, l'heure et la date courantes sont dans Active\camp_status.lua (camp.time / camp.date) : elles priment
-                ReadCampStatusTime(campaign, d);
+                if (sourceFile == null && !newest) ReadCampStatusTime(campaign, d);     // mission précise ou mission qu'on vient de générer : l'heure du .miz fait foi
+                else d.TimeSource = "mission file";
 
                 d.Theatre = Get(root, "theatre") as string ?? "";
 
@@ -1141,7 +1142,7 @@ namespace DCE_Manager
             }
             else
             {
-                for (int i = 0; i < d.Clouds.Count && ty < R.Bottom - 26; i++)
+                for (int i = d.Clouds.Count - 1; i >= 0 && ty < R.Bottom - 26; i--)
                 {
                     Map_CloudLayer l = d.Clouds[i];
                     DrawText(g, "L" + (i + 1) + "  " + Map_Units.AltRange(l.Min, l.Max), tx, ty, Txt, _fBold);

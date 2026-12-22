@@ -736,6 +736,7 @@ namespace DCE_Manager
             SaveFolder(_radioInit.Checked);
             CommitRunways();
             CommitParks();
+            SaveDrawingsFromMap();
             UpdateTitle();
         }
     }

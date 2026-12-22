@@ -71,10 +71,15 @@ namespace DCE_Manager
         public List<Map_Waypoint> Waypoints = new List<Map_Waypoint>();
         public Dictionary<string, object> Source;
 
+        // Vol désactivé : il reste dans le fichier mais ne sera jamais activé (dessiné en gris, en tirets, avec "DISABLED")
+        public bool Disabled;               // lu dans le fichier mission : late activation et rien ne l'active (Map_Flights.MarkDisabled)
+        public bool DisablePending;         // "Disable" demandé sur la carte, pas encore écrit (Save modification)
+        public bool IsDisabled { get { return Disabled || DisablePending; } }
+
         // Nom affiché : type d'avion (alias de Init\various_table.lua s'il existe) + nom du vol
         public string Title
         {
-            get { return Type == "" ? Name : Map_Flights.TypeName(Type) + " - " + Name; }
+            get { return Map_FlightLabel.Text(this); }
         }
 
         public double StartDelay;           // "start_time" du groupe : retard au décollage (secondes)
@@ -592,7 +597,7 @@ namespace DCE_Manager
             BeginEdit();
 
             Map_Waypoint a = Waypoints[index - 1], b = Waypoints[index];
-            var w = new Map_Waypoint { Number = -1, IsNew = true, X = x, Y = y, OrigX = x, OrigY = y, Role = "standard", Type = "Turning Point", Action = "Turning Point" };
+            var w = new Map_Waypoint { Number = -1, IsNew = true, Name = "Nav", X = x, Y = y, OrigX = x, OrigY = y, Role = "standard", Type = "Turning Point", Action = "Turning Point" };
             w.Alt = (a.Alt + b.Alt) / 2.0;                                                   // moyenne des deux voisins
             w.Speed = a.Speed >= 10 ? a.Speed : (b.Speed >= 10 ? b.Speed : 200);          // le tronçon qui suit garde la vitesse du tronçon coupé
             w.OrigSpeed = w.Speed; w.OrigAlt = w.Alt;
@@ -651,8 +656,30 @@ namespace DCE_Manager
             return true;
         }
 
+        // ---- Nom d'un waypoint (champ "Waypoint name" de la fiche) ----
+        private readonly Dictionary<Map_Waypoint, string> _origNames = new Dictionary<Map_Waypoint, string>();
+
+        // Le nom entier est remplacé. Le rôle (forme du marqueur) est recalculé d'après le nouveau nom ; un waypoint de terrain reste de terrain (par son type).
+        public bool RenameWaypoint(int index, string name)
+        {
+            if (index < 0 || index >= Waypoints.Count) return false;
+            name = (name ?? "").Trim();
+            Map_Waypoint w = Waypoints[index];
+            if (name == "" || name == (w.Name ?? "")) return false;
+            BeginEdit();
+            if (!_origNames.ContainsKey(w)) _origNames[w] = w.Name ?? "";
+            w.Name = name;
+            w.Dirty.Add("name");
+            w.Role = Map_Flights.Classify(w);
+            Edited = true;
+            Check();
+            return true;
+        }
+
         public void ResetEdit()
         {
+            foreach (KeyValuePair<Map_Waypoint, string> kv in _origNames) kv.Key.Name = kv.Value;
+            _origNames.Clear();
             if (PlanTimes == null) return;
             if (Structural && _snapWps != null)
             {
@@ -784,6 +811,10 @@ namespace DCE_Manager
             Color.FromArgb(255, 130, 130), Color.FromArgb(180, 40, 40), Color.FromArgb(255, 90, 140)
         };
 
+        // Vol désactivé : tracé gris, étiquette rouge
+        internal static readonly Color DisabledColor = Color.FromArgb(160, 160, 160);
+        internal static readonly Color DisabledText = Color.FromArgb(255, 70, 70);
+
         // Lit tous les groupes avion/hélico d'un pays et les ajoute à "into"
         public static void Collect(Dictionary<string, object> country, string side, List<Map_Flight> into)
         {
@@ -870,6 +901,62 @@ namespace DCE_Manager
 
                     if (flight.Waypoints.Count > 0) into.Add(flight);
                 }
+            }
+        }
+
+        // Vols désactivés dans le fichier ("Disable" de la carte, ou laissés ainsi par quelqu'un d'autre) : late activation,
+        // et RIEN ne les active : aucune action de trigger ne vise leur groupId, et ni leur groupId ni leur nom n'apparaissent
+        // dans les textes des triggers (texte compilé que DCS exécute). Appelé par le chargement de la mission, avant Finish.
+        public static void MarkDisabled(Dictionary<string, object> root, List<Map_Flight> flights)
+        {
+            if (root == null || flights == null) return;
+            List<Map_Flight> late = flights.Where(f => f.Source != null && !f.IsPlayer && Str(f.Source, "lateActivation") == "true").ToList();
+            if (late.Count == 0) return;
+
+            // groupId visés par les actions des triggers (règles lisibles)
+            var used = new HashSet<long>();
+            Dictionary<string, object> rules = Sub(root, "trigrules");
+            if (rules != null)
+                foreach (object ro in rules.Values)
+                {
+                    Dictionary<string, object> acts = Sub(ro as Dictionary<string, object>, "actions");
+                    if (acts == null) continue;
+                    foreach (object ao in acts.Values)
+                    {
+                        var a = ao as Dictionary<string, object>;
+                        if (a == null) continue;
+                        object go;
+                        if (a.TryGetValue("group", out go) && go is double) used.Add((long)(double)go);
+                        Dictionary<string, object> st = Sub(a, "set_ai_task");
+                        if (st != null) used.Add((long)Num(st, "1"));
+                    }
+                }
+
+            // Textes des triggers (actions, conditions, fonctions compilées) : une seule chaîne pour chercher dedans
+            var sb = new System.Text.StringBuilder();
+            CollectTexts(Sub(root, "trig"), sb, 0);
+            string all = sb.ToString();
+
+            foreach (Map_Flight f in late)
+            {
+                long gid = (long)Num(f.Source, "groupId");
+                if (used.Contains(gid)) continue;
+                if (all.IndexOf("(" + gid + ",", StringComparison.Ordinal) >= 0 || all.IndexOf("(" + gid + ")", StringComparison.Ordinal) >= 0) continue;
+                if (f.Name != "" && all.IndexOf(f.Name, StringComparison.Ordinal) >= 0) continue;
+                f.Disabled = true;
+            }
+        }
+
+        // Toutes les chaînes d'une table Lua (et de ses sous-tables), mises bout à bout
+        private static void CollectTexts(Dictionary<string, object> node, System.Text.StringBuilder sb, int depth)
+        {
+            if (node == null || depth > 10) return;
+            foreach (object v in node.Values)
+            {
+                var child = v as Dictionary<string, object>;
+                if (child != null) { CollectTexts(child, sb, depth + 1); continue; }
+                string s = v as string;
+                if (s != null) sb.Append(s).Append('\n');
             }
         }
 
@@ -1021,11 +1108,15 @@ namespace DCE_Manager
         public static void Finish(Map_MissionData data, List<Map_Flight> all)
         {
             bool bothSides = ParamConf.UserLevel == UserLevel.CampaignMaker;
-            var packs = new HashSet<int>(all.Where(f => f.IsPlayer && f.Package >= 0).Select(f => f.Package));
+            // Package du joueur : même numéro de Pack ET même camp
+            var packs = new HashSet<string>(all.Where(f => f.IsPlayer && f.Package >= 0).Select(f => f.Side + f.Package));
             var playerSides = new HashSet<string>(all.Where(f => f.IsPlayer).Select(f => f.Side));
 
             foreach (Map_Flight f in all)
-                f.IsPackage = !f.IsPlayer && f.Package >= 0 && packs.Contains(f.Package);
+                f.IsPackage = !f.IsPlayer && f.Package >= 0 && packs.Contains(f.Side + f.Package);
+
+            // Camp en tête de la liste des vols
+            Map_FlightLabel.RedFirst = playerSides.Contains("red") && !playerSides.Contains("blue");
 
             // Un vol sans trajet (moins de 2 waypoints) n'a rien à montrer, sauf s'il est joueur (sa fiche reste utile)
             List<Map_Flight> kept = all.Where(f => (f.IsPlayer || f.Waypoints.Count >= 2)
@@ -1057,6 +1148,8 @@ namespace DCE_Manager
 
         // Tracés des vols donnés : un segment par tronçon, une flèche de sens, un marqueur + un numéro par waypoint.
         // Appelé aussi quand le CampaignMaker masque / affiche un camp.
+        // Vol désactivé : tout en gris, tronçons en tirets, pas de flèche ni de circuit d'attente, et "DISABLED" en rouge au milieu
+        // du plus long tronçon ("DISABLED (not saved)" tant que le Save n'est pas fait).
         public static List<Map_Drawing> BuildPlans(IEnumerable<Map_Flight> flights)
         {
             var lines = new List<Map_Drawing>();
@@ -1071,6 +1164,9 @@ namespace DCE_Manager
             {
                 string label = f.Title;
                 float thick = f.IsPlayer ? 3.2f : (f.IsPackage ? 2.6f : 1.8f);
+                bool off = f.IsDisabled;
+                Color col = off ? DisabledColor : f.Color;
+                if (off) thick = Math.Max(thick, 2.6f);         // un peu plus épais : les tirets se voient mieux
 
                 // Une seule flèche de sens par vol, au milieu du tronçon le plus long (le plus lisible à l'écran)
                 int longest = -1;
@@ -1086,29 +1182,37 @@ namespace DCE_Manager
                 {
                     Map_Waypoint a = f.Waypoints[i], b = f.Waypoints[i + 1];
 
-                    var leg = new Map_Drawing { Name = f.Name, Label = label, Group = "plans", Kind = "Line", Line = f.Color, Thickness = thick, Index = i + 1,
-                        Alert = f.LegStatus != null && i + 1 < f.LegStatus.Length ? f.LegStatus[i + 1] : 0 };
+                    var leg = new Map_Drawing { Name = f.Name, Label = label, Group = "plans", Kind = "Line", Line = col, Thickness = thick, Index = i + 1, Dashed = off,
+                        Alert = !off && f.LegStatus != null && i + 1 < f.LegStatus.Length ? f.LegStatus[i + 1] : 0 };
                     leg.Points.Add(new double[] { a.X, a.Y });
                     leg.Points.Add(new double[] { b.X, b.Y });
                     lines.Add(leg);
 
-                    if (i == longest)
+                    if (i == longest && off)
                     {
-                        var arrow = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Arrow", Line = f.Color };
+                        // Étiquette rouge au milieu du plus long tronçon, toujours visible (pas seulement quand le vol est choisi)
+                        var tag = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Text", Line = DisabledText,
+                            Text = f.DisablePending ? "DISABLED (not saved)" : "DISABLED" };
+                        tag.Points.Add(new double[] { (a.X + b.X) / 2.0, (a.Y + b.Y) / 2.0 });
+                        texts.Add(tag);
+                    }
+                    else if (i == longest)
+                    {
+                        var arrow = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Arrow", Line = col };
                         arrow.Points.Add(new double[] { a.X, a.Y });
                         arrow.Points.Add(new double[] { b.X, b.Y });
                         arrows.Add(arrow);
                     }
                 }
 
-                AddOrbits(f, orbits, arrows);
+                if (!off) AddOrbits(f, orbits, arrows);
 
                 // Hélicoptères : une silhouette par avion à sa position de départ (dessinée seulement quand le vol est sélectionné)
                 List<double[]> shownUnits = f.PendingUnitPos != null ? f.PendingUnitPos : (f.GroundStart ? f.UnitPos : null);
                 if (f.IsHeli && shownUnits != null)
                     for (int u = 0; u < shownUnits.Count; u++)
                     {
-                        var hu = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Heli", Line = f.Color, Index = u + 1, Radius = shownUnits[u][2] };
+                        var hu = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Heli", Line = col, Index = u + 1, Radius = shownUnits[u][2] };
                         hu.Points.Add(new double[] { shownUnits[u][0], shownUnits[u][1] });
                         heliUnits.Add(hu);
                     }
@@ -1117,20 +1221,20 @@ namespace DCE_Manager
                 {
                     Map_Waypoint w = f.Waypoints[i];
 
-                    var m = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Marker", Line = f.Color, Text = w.Role, Thickness = f.IsPlayer ? 1f : 0f, Index = i, Radius = WaypointRadiusM(w.Role) };
+                    var m = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Marker", Line = col, Text = w.Role, Thickness = f.IsPlayer ? 1f : 0f, Index = i, Radius = WaypointRadiusM(w.Role) };
                     m.Points.Add(new double[] { w.X, w.Y });
                     marks.Add(m);
 
                     // Numéro (+ nom du waypoint pour les joueurs). Les autres vols : numéro seulement quand le vol est sélectionné ("onsel")
                     string text = i + (f.IsPlayer && w.ShortName != "" ? " " + w.ShortName : "");
-                    var t = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Text", Line = f.Color, Text = text, Label = f.IsPlayer ? "" : "onsel" };
+                    var t = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Text", Line = col, Text = text, Label = f.IsPlayer ? "" : "onsel" };
                     t.Points.Add(new double[] { w.X, w.Y });
                     texts.Add(t);
 
                     // Cadenas fermé à côté du waypoint dont l'heure est verrouillée (dessiné par Map_UI_View)
                     if (i >= 1 && f.IsFixed(i))
                     {
-                        var lk = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Lock", Line = f.Color, Label = f.IsPlayer ? "" : "onsel" };
+                        var lk = new Map_Drawing { Name = f.Name, Group = "plans", Kind = "Lock", Line = col, Label = f.IsPlayer ? "" : "onsel" };
                         lk.Points.Add(new double[] { w.X, w.Y });
                         texts.Add(lk);
                     }
@@ -1266,6 +1370,8 @@ namespace DCE_Manager
 
             foreach (Map_Flight f in flights)
             {
+                if (f.IsDisabled) continue;         // vol désactivé : il ne décolle pas, son radar non plus
+
                 string name;
                 double range;
                 if (!AwacsRange(f, out name, out range)) continue;
@@ -1719,7 +1825,7 @@ namespace DCE_Manager
                         g.FillRectangle(on ? Brushes.SteelBlue : Brushes.White, sq);
                         g.DrawRectangle(Pens.Gray, sq);
                         g.SmoothingMode = SmoothingMode.AntiAlias;
-                        if (on) TextRenderer.DrawText(g, "\u2713", symF, new Rectangle(sq.X - 1, sq.Y - 1, 15, 15), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                        if (on) TextRenderer.DrawText(g, "✓", symF, new Rectangle(sq.X - 1, sq.Y - 1, 15, 15), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                         g.DrawString("locked", _fLabel, lb, cb.X + 16, y + 4);
                         _hits.Add(new KeyValuePair<string, Rectangle>(key == "time" ? "eta" : "speed", cb));
                         vw -= 66;
@@ -1875,7 +1981,7 @@ namespace DCE_Manager
 
             SmoothingMode old = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            Map_UI_View.DrawMarker(g, new PointF(e.Bounds.X + 11, cy), w.Role, Flight.Color, 4.5f, 255);
+            Map_UI_View.DrawMarker(g, new PointF(e.Bounds.X + 11, cy), w.Role, Flight.IsDisabled ? Map_Flights.DisabledColor : Flight.Color, 4.5f, 255);
             g.SmoothingMode = old;
 
             string time = e.Index < Flight.Times.Length ? Map_Flights.Clock(MissionStart, Flight.Times[e.Index]) : "";
@@ -1900,6 +2006,7 @@ namespace DCE_Manager
     }
 
     // Liste des vols : un carré de la couleur du vol (la même que sur la carte) + le nom
+    // Vol désactivé : fond rose, carré gris barré d'une croix rouge, nom gris barré, "DISABLED" en rouge à droite
     internal class Map_UI_FlightList : ListBox
     {
         public Map_UI_FlightList()
@@ -1921,17 +2028,45 @@ namespace DCE_Manager
 
             Graphics g = e.Graphics;
             bool sel = (e.State & DrawItemState.Selected) != 0;
+            bool off = f.IsDisabled;
+
+            if (off && !sel)
+                using (var bg = new SolidBrush(Color.FromArgb(255, 226, 226)))
+                    g.FillRectangle(bg, e.Bounds);
 
             var sw = new Rectangle(e.Bounds.X + 6, e.Bounds.Y + (e.Bounds.Height - 12) / 2, 12, 12);
-            using (var b = new SolidBrush(f.Color))
+            using (var b = new SolidBrush(off ? Map_Flights.DisabledColor : f.Color))
                 g.FillRectangle(b, sw);
             g.DrawRectangle(Pens.Black, sw);
+            if (off)
+                using (var x = new Pen(Color.FromArgb(220, 30, 30), 2f))
+                {
+                    g.DrawLine(x, sw.Left, sw.Top, sw.Right, sw.Bottom);
+                    g.DrawLine(x, sw.Left, sw.Bottom, sw.Right, sw.Top);
+                }
 
-            Font font = f.IsPlayer ? new Font(Font, FontStyle.Bold) : Font;
+            // "DISABLED" à droite (on réserve sa place avant d'écrire le nom)
+            int right = e.Bounds.Right - 4;
+            if (off)
+            {
+                string tag = f.DisablePending ? "DISABLED (not saved)" : "DISABLED";
+                using (var tf = new Font(Font, FontStyle.Bold))
+                {
+                    int tw = TextRenderer.MeasureText(g, tag, tf).Width;
+                    TextRenderer.DrawText(g, tag, tf, new Rectangle(right - tw, e.Bounds.Y, tw, e.Bounds.Height),
+                        sel ? SystemColors.HighlightText : Color.FromArgb(200, 20, 20), TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                    right -= tw + 6;
+                }
+            }
+
+            FontStyle style = (f.IsPlayer ? FontStyle.Bold : FontStyle.Regular) | (off ? FontStyle.Strikeout : FontStyle.Regular);
+            Font font = style == FontStyle.Regular ? Font : new Font(Font, style);
             string text = f.Title + (f.IsPlayer ? "   (player)" : "");
-            TextRenderer.DrawText(g, text, font, new Rectangle(e.Bounds.X + 26, e.Bounds.Y, e.Bounds.Width - 28, e.Bounds.Height),
-                sel ? SystemColors.HighlightText : SystemColors.ControlText, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.Left);
-            if (f.IsPlayer) font.Dispose();
+            Color fore = sel ? SystemColors.HighlightText : (off ? Color.FromArgb(120, 120, 120) : SystemColors.ControlText);
+            int left = e.Bounds.X + 26;
+            TextRenderer.DrawText(g, text, font, new Rectangle(left, e.Bounds.Y, Math.Max(10, right - left), e.Bounds.Height),
+                fore, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+            if (!ReferenceEquals(font, Font)) font.Dispose();
         }
     }
 }

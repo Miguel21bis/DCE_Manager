@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -14,7 +14,8 @@ using DCE_Manager.Utils;
 namespace DCE_Manager
 {
     // Partie de Map_UI_Form (voir Map_UI_Form.cs) : fond de carte web, alias des bases
-    internal partial class Map_UI_Form : Form
+    // IMapStyleSwitcher : le bouton "Use OpenStreetMap" du message de la carte (refus du serveur de tuiles) appelle SwitchToOsm
+    internal partial class Map_UI_Form : Form, IMapStyleSwitcher
     {
         private void UseBackground(Map_Background bg)
         {
@@ -116,6 +117,9 @@ namespace DCE_Manager
                 {
                     _lblStatus.Text = "Web map not available: " + ex.Message;
                     SetBackgroundChecked(false);
+
+                    // Le serveur de tuiles a refusé (403 / 429) : message au milieu de la carte, avec le bouton "Use OpenStreetMap"
+                    if (ex is Map_TileRefusedException) _view.ShowTileProblem();
                 }
             }
             finally
@@ -153,6 +157,18 @@ namespace DCE_Manager
                 UseBackground(cached);
             else
                 BuildBackgroundAsync();         // télécharge les tuiles de ce style (calage refait, rapide)
+        }
+
+        // Bouton "Use OpenStreetMap" du message de la carte : même chose que choisir "Standard - OpenStreetMap" dans la liste des styles
+        public void SwitchToOsm()
+        {
+            if (_busy) return;
+
+            int i = Map_Web.Styles.FindIndex(x => x.Id == "osm");
+            if (i < 0) return;
+
+            _cmbStyle.SelectedIndex = i;
+            StyleChanged();
         }
 
         private async void ChkBackground_CheckedChanged(object sender, EventArgs e)

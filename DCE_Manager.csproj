@@ -108,28 +108,30 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="Google.Apis, Version=1.68.0.0, Culture=neutral, PublicKeyToken=4b01fa6e34db77ab, processorArchitecture=MSIL">
-      <HintPath>..\packages\Google.Apis.1.68.0\lib\net462\Google.Apis.dll</HintPath>
+    <Reference Include="Google.Apis, Version=1.79.0.0, Culture=neutral, PublicKeyToken=4b01fa6e34db77ab, processorArchitecture=MSIL">
+      <HintPath>..\packages\Google.Apis.1.79.0\lib\net462\Google.Apis.dll</HintPath>
     </Reference>
-    <Reference Include="Google.Apis.Auth, Version=1.68.0.0, Culture=neutral, PublicKeyToken=4b01fa6e34db77ab, processorArchitecture=MSIL">
-      <HintPath>..\packages\Google.Apis.Auth.1.68.0\lib\net462\Google.Apis.Auth.dll</HintPath>
+    <Reference Include="Google.Apis.Auth, Version=1.79.0.0, Culture=neutral, PublicKeyToken=4b01fa6e34db77ab, processorArchitecture=MSIL">
+      <HintPath>..\packages\Google.Apis.Auth.1.79.0\lib\net462\Google.Apis.Auth.dll</HintPath>
     </Reference>
-    <Reference Include="Google.Apis.Core, Version=1.68.0.0, Culture=neutral, PublicKeyToken=4b01fa6e34db77ab, processorArchitecture=MSIL">
-      <HintPath>..\packages\Google.Apis.Core.1.68.0\lib\net462\Google.Apis.Core.dll</HintPath>
+    <Reference Include="Google.Apis.Core, Version=1.79.0.0, Culture=neutral, PublicKeyToken=4b01fa6e34db77ab, processorArchitecture=MSIL">
+      <HintPath>..\packages\Google.Apis.Core.1.79.0\lib\net462\Google.Apis.Core.dll</HintPath>
     </Reference>
-    <Reference Include="Google.Apis.Drive.v2, Version=1.68.0.3508, Culture=neutral, PublicKeyToken=4b01fa6e34db77ab, processorArchitecture=MSIL">
-      <HintPath>..\packages\Google.Apis.Drive.v2.1.68.0.3508\lib\net462\Google.Apis.Drive.v2.dll</HintPath>
+    <Reference Include="Google.Apis.Drive.v2, Version=1.79.0.4344, Culture=neutral, PublicKeyToken=4b01fa6e34db77ab, processorArchitecture=MSIL">
+      <HintPath>..\packages\Google.Apis.Drive.v2.1.79.0.4344\lib\net462\Google.Apis.Drive.v2.dll</HintPath>
     </Reference>
     <Reference Include="KeraLua, Version=1.4.3.0, Culture=neutral, PublicKeyToken=6a194c04b9c89217, processorArchitecture=MSIL">
       <HintPath>..\packages\KeraLua.1.4.3\lib\net46\KeraLua.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Bcl.AsyncInterfaces, Version=8.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51, processorArchitecture=MSIL">
+      <HintPath>..\packages\Microsoft.Bcl.AsyncInterfaces.8.0.0\lib\net462\Microsoft.Bcl.AsyncInterfaces.dll</HintPath>
     </Reference>
     <Reference Include="Microsoft.Bcl.HashCode, Version=1.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51, processorArchitecture=MSIL">
       <HintPath>..\packages\Microsoft.Bcl.HashCode.1.1.1\lib\net461\Microsoft.Bcl.HashCode.dll</HintPath>
     </Reference>
     <Reference Include="Microsoft.VisualBasic" />
     <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
-      <HintPath>..\packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll</HintPath>
-      <Private>True</Private>
+      <HintPath>..\packages\Newtonsoft.Json.13.0.4\lib\net45\Newtonsoft.Json.dll</HintPath>
     </Reference>
     <Reference Include="NLua, Version=1.7.4.0, Culture=neutral, PublicKeyToken=6a194c04b9c89217, processorArchitecture=MSIL">
       <HintPath>..\packages\NLua.1.7.4\lib\net46\NLua.dll</HintPath>
@@ -139,6 +141,9 @@
     </Reference>
     <Reference Include="ProjNET, Version=2.0.0.0, Culture=neutral, PublicKeyToken=a1f5bdcd9c6f5740, processorArchitecture=MSIL">
       <HintPath>..\packages\ProjNET.2.0.0\lib\netstandard2.0\ProjNET.dll</HintPath>
+    </Reference>
+    <Reference Include="SharpCompress, Version=0.50.12.0, Culture=neutral, PublicKeyToken=afb0a02973931d96, processorArchitecture=MSIL">
+      <HintPath>..\packages\SharpCompress.0.50.12\lib\net48\SharpCompress.dll</HintPath>
     </Reference>
     <Reference Include="System" />
     <Reference Include="System.Buffers, Version=4.0.4.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51, processorArchitecture=MSIL">
@@ -176,6 +181,12 @@
       <HintPath>..\packages\System.Runtime.CompilerServices.Unsafe.6.0.0\lib\net461\System.Runtime.CompilerServices.Unsafe.dll</HintPath>
     </Reference>
     <Reference Include="System.Security" />
+    <Reference Include="System.Text.Encoding.CodePages, Version=8.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
+      <HintPath>..\packages\System.Text.Encoding.CodePages.8.0.0\lib\net462\System.Text.Encoding.CodePages.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Threading.Tasks.Extensions, Version=4.2.0.1, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51, processorArchitecture=MSIL">
+      <HintPath>..\packages\System.Threading.Tasks.Extensions.4.5.4\lib\net461\System.Threading.Tasks.Extensions.dll</HintPath>
+    </Reference>
     <Reference Include="System.ValueTuple, Version=4.0.3.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51, processorArchitecture=MSIL">
       <HintPath>..\packages\System.ValueTuple.4.5.0\lib\net47\System.ValueTuple.dll</HintPath>
     </Reference>
@@ -221,29 +232,118 @@
     </Compile>
     <Compile Include="Grid_Campaign\CampaignHierarchy.cs" />
     <Compile Include="Grid_Campaign\CampaignImporter.cs" />
+    <Compile Include="Grid_Campaign\CampaignInstallChoice.cs" />
     <Compile Include="Grid_Campaign\CampaignProgress_Form.cs" />
     <Compile Include="Grid_Campaign\Campaigns_List_Grid_Left.cs" />
     <Compile Include="Grid_Campaign\Campaigns_List_Grid_Left.Family.cs" />
     <Compile Include="Grid_Campaign\Campaigns_List_Grid_Left.Load.cs" />
     <Compile Include="Grid_Campaign\Campaigns_List_Grid_Left.Maintenance.cs" />
     <Compile Include="Grid_Campaign\Campaigns_List_Grid_Left.QuickActions.cs" />
+    <Compile Include="Grid_Campaign\CampaignTabWarnings.cs" />
+    <Compile Include="Grid_Campaign\Campaign_Edit_Grid_Sort.cs" />
+    <Compile Include="Grid_Campaign\DownloadsDatabase.cs" />
+    <Compile Include="Grid_Campaign\InstalledMods.cs" />
     <Compile Include="Grid_Campaign\LaunchOptions_Form.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Grid_Campaign\ManageFamily_Form.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Grid_Campaign\RequiredMods.cs" />
+    <Compile Include="Grid_Campaign\TaskScan.cs" />
+    <Compile Include="Grid_Campaign\ucDownloadMods.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Grid_Campaign\ucDownloads.cs" />
+    <Compile Include="Grid_Campaign\ucExportCheck.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Grid_Campaign\ucModsCheck.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Grid_Squad\LoadoutAlerts.cs" />
+    <Compile Include="Grid_Squad\SquadEdit_Form.Livery.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Grid_Squad\SquadEdit_LiveryFinder.cs" />
+    <Compile Include="Grid_Squad\TimeJump_View.cs" />
+    <Compile Include="Liveries\LiveryLicenses.Analyze.cs" />
+    <Compile Include="Liveries\LiveryLicenses.cs" />
+    <Compile Include="Liveries\LiveryLicenses.Scan.cs" />
+    <Compile Include="Liveries\ucLiveries.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_AaaZones.cs" />
+    <Compile Include="Map\Map_CoordParser.cs" />
     <Compile Include="Map\Map_Data.cs" />
+    <Compile Include="Map\Map_Datacard.cs" />
+    <Compile Include="Map\Map_Datacard.Nav.cs" />
+    <Compile Include="Map\Map_Datacard.Tools.cs" />
     <Compile Include="Map\Map_Detail.cs" />
+    <Compile Include="Map\Map_Drawings.Briefing.cs" />
     <Compile Include="Map\Map_Drawings.cs" />
     <Compile Include="Map\Map_Drawings.Ground.cs" />
     <Compile Include="Map\Map_Drawings.Lua.cs" />
     <Compile Include="Map\Map_Drawings.Mission.cs" />
     <Compile Include="Map\Map_Drawings.Save.cs" />
-    <Compile Include="Map\Map_Events_Form.cs" />
+    <Compile Include="Map\Map_Drawings.Write.cs" />
+    <Compile Include="Map\Map_DrawItem.cs" />
+    <Compile Include="Map\Map_Events_Form.Aaa.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Draw.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Filters.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Focus.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Icons.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Load.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Log.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Shapes.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Stats.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Targets.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Text.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Times.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.TopBar.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Tracks.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Form.Ui.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_Events_Types.cs" />
     <Compile Include="Map\Map_FlightEdit.cs" />
+    <Compile Include="Map\Map_FlightLabel.cs" />
+    <Compile Include="Map\Map_Grids.cs" />
+    <Compile Include="Map\Map_MagVar.cs" />
     <Compile Include="Map\Map_MissionStats.cs" />
     <Compile Include="Map\Map_MissionTypes.cs" />
+    <Compile Include="Map\Map_PilotIcons.cs" />
     <Compile Include="Map\Map_RunwayData.cs" />
     <Compile Include="Map\Map_RunwayDialog.cs">
       <SubType>Form</SubType>
@@ -262,10 +362,16 @@
     <Compile Include="Map\Map_UI_Form.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Map\Map_UI_Form.Draw.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Map\Map_UI_Form.FlightInfo.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Map\Map_UI_Form.Flights.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_Form.Group.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Map\Map_UI_Form.Overlays.cs">
@@ -284,7 +390,55 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Map\Map_UI_Sky.cs" />
+    <Compile Include="Map\Map_UI_View.Background.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Bases.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Clip.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="Map\Map_UI_View.cs" />
+    <Compile Include="Map\Map_UI_View.Grid.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Ground.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Group.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Hit.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Mouse.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.MouseMove.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.MouseUp.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Paint.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Parks.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Plans.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Runways.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Spread.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\Map_UI_View.Zoom.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="Map\Map_Web.cs" />
     <Compile Include="Map\Map_Web.Projection.cs" />
     <Compile Include="Map\Map_Web.Runways.cs" />
@@ -440,6 +594,9 @@
     <Content Include="Data\About\Icons\bandit648.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="Data\About\Icons\GC_22.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="Data\About\Icons\icons8-conference-50.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
@@ -447,6 +604,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Data\About\Icons\icons8-vue-de-gauche-48.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Data\About\Icons\psyko.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Data\About\Icons\qr_voronoy_instagram.png">

@@ -208,6 +208,9 @@ namespace DCE_Manager
             return firstResult;
         }
 
+        // Lit un .miz précis (carte des événements : le .miz de la mission débriefée)
+        public static Map_MissionData LoadMissionFromFile(string file) { return LoadMissionFile(file); }
+
         private static Map_MissionData LoadMissionFile(string file)
         {
             var data = new Map_MissionData();
@@ -263,6 +266,7 @@ namespace DCE_Manager
                 // Vols joueurs + vols de leur package (Pack N), couleurs et segments
                 long tFlights = watch.ElapsedMilliseconds;
                 Map_Flights.Finish(data, flights);
+                Map_Flights.MarkDisabled(root, flights);        // vols désactivés (late activation, rien ne les active) : affichés en gris
 
                 // Hors CampaignMaker, seul le camp du joueur est montré (les éléments sol de l'autre camp restent inconnus)
                 if (ParamConf.UserLevel != UserLevel.CampaignMaker)
@@ -274,6 +278,7 @@ namespace DCE_Manager
                         data.HiddenGround.RemoveAll(u => !mySides.Contains(u.Red ? "red" : "blue"));
                         data.HiddenGroundGroups.RemoveAll(u => !mySides.Contains(u.Red ? "red" : "blue"));
                         data.GroundGroups.RemoveAll(u => !mySides.Contains(u.Red ? "red" : "blue"));
+                        data.Pilots.RemoveAll(u => !mySides.Contains(u.Red ? "red" : "blue"));
                         data.ShipRoutes.RemoveAll(r => !mySides.Contains(r.Text));
                     }
                 }

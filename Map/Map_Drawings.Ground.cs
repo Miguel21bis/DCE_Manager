@@ -27,6 +27,17 @@ namespace DCE_Manager
         private static readonly System.Text.RegularExpressions.Regex RxArmor = new System.Text.RegularExpressions.Regex(@"t-?55|t-?72|t-?80|t-?90|\bm-?1\b|m1a|abrams|m-?60|leopard|challenger|merkava|chieftain|\btank|bmp|bmd|btr|brdm|\bm-?2\b|bradley|lav-|stryker|marder|warrior|\bmcv|aav|m-?113|mt-?lb|sprut|boxer|\bvab|amx|centauro|ztz|zbd|ztl|tpz|fuchs|wiesel|pt-76|jagdpanzer|\bpz|tigr|cobra", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         private static readonly System.Text.RegularExpressions.Regex RxCarrier = new System.Text.RegularExpressions.Regex(@"cvn|\bcv[_-]|kuznetsov|stennis|vinson|lha|lhd|tarawa|carrier|forrestal|nimitz|essex|truman", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
+        // Pilote éjecté à récupérer : unité "Mis4_Pilot_Rayak_89 - Bobois_Nb3" (groupe "Group_Mis4_Pilot_...", caché dans le fichier mission).
+        // Groupe 1 = le nom du pilote ("Rayak_89 - Bobois"), sans le préfixe de mission ni le "_Nb3" final.
+        private static readonly System.Text.RegularExpressions.Regex RxSarPilot = new System.Text.RegularExpressions.Regex(@"^Mis\d+_Pilot_(.*?)(?:_Nb\d+)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        // Zone de recherche d'un pilote : diamètre d'au moins 10 km (rayon 5 km). A MODIFIER ICI si besoin.
+        private const double SarMinRadius = 5000;
+        // La vraie position est décalée du centre de la zone d'au plus cette part du rayon (donc toujours dans la zone)
+        private const double SarCenterShift = 0.6;
+        // L'icône du pilote est posée au hasard dans la zone, au plus à cette part du rayon du centre de la zone
+        private const double SarIconSpread = 0.7;
+
         private static char GroundKind(string cat, string type, Dictionary<string, object> unit)
         {
             if (cat == "static")
@@ -53,6 +64,8 @@ namespace DCE_Manager
         }
 
         // Véhicules, statiques et navires d'un pays : une position par unité, un nom par groupe. Groupes cachés et unités mortes ignorés.
+        // Groupe de pilote éjecté : toujours traité comme caché (sa vraie position ne s'affiche jamais, sauf avec le bouton H du CampaignMaker),
+        // et la carte reçoit à la place une zone de recherche + une icône posée au hasard dedans (voir AddSarPilots).
         private static void AddGround(Map_MissionData data, Dictionary<string, object> country, bool red)
         {
             string countryName = Str(country, "name");
@@ -66,7 +79,8 @@ namespace DCE_Manager
                     var group = go as Dictionary<string, object>;
                     Dictionary<string, object> units = group == null ? null : Sub(group, "units");
                     if (units == null) continue;
-                    bool hidden = Str(group, "hidden") == "true";
+                    bool pilotGroup = cat == "vehicle" && HasSarPilot(units);
+                    bool hidden = Str(group, "hidden") == "true" || pilotGroup;
 
                     if (cat == "ship" && !hidden) AddShipRoute(data, group, red);
 
@@ -89,7 +103,94 @@ namespace DCE_Manager
                         gg.X = sx / gg.Units.Count; gg.Y = sy / gg.Units.Count;
                         (hidden ? data.HiddenGroundGroups : data.GroundGroups).Add(gg);
                     }
+
+                    if (pilotGroup) AddSarPilots(data, group, units, red);
                 }
+            }
+        }
+
+        private static bool HasSarPilot(Dictionary<string, object> units)
+        {
+            foreach (object uo in units.Values)
+            {
+                var unit = uo as Dictionary<string, object>;
+                if (unit != null && Str(unit, "dead") != "true" && RxSarPilot.IsMatch(Str(unit, "name"))) return true;
+            }
+            return false;
+        }
+
+        // Rayon (m) de la zone d'embarquement du groupe (tâche EmbarkToTransport : zoneRadius), 0 si absent
+        private static double FindZoneRadius(Dictionary<string, object> node, int depth)
+        {
+            if (node == null || depth > 12) return 0;
+
+            if (Str(node, "id") == "EmbarkToTransport")
+            {
+                Dictionary<string, object> prm = Sub(node, "params");
+                if (prm != null && Num(prm, "zoneRadius") > 0) return Num(prm, "zoneRadius");
+            }
+            foreach (object o in node.Values)
+            {
+                var child = o as Dictionary<string, object>;
+                if (child == null) continue;
+                double r = FindZoneRadius(child, depth + 1);
+                if (r > 0) return r;
+            }
+            return 0;
+        }
+
+        // Nombre "au hasard" mais toujours le même pour le même nom : la zone ne bouge pas d'une ouverture de la carte à l'autre
+        private static uint SarSeed(string name)
+        {
+            unchecked
+            {
+                uint h = 2166136261;
+                foreach (char ch in name) { h ^= ch; h *= 16777619; }
+                return h;
+            }
+        }
+
+        private static double SarNext(ref uint seed)
+        {
+            unchecked { seed = seed * 1664525u + 1013904223u; }
+            return (seed >> 8) / 16777216.0;        // 0 <= valeur < 1
+        }
+
+        // Zone de recherche de chaque pilote du groupe (x = nord, y = est, comme tout le reste).
+        // La vraie position reste dans Map_SarPilot.X / Y : elle ne sert qu'à garder le pilote DANS la zone (et plus tard à placer les waypoints du vol de secours).
+        private static void AddSarPilots(Map_MissionData data, Dictionary<string, object> group, Dictionary<string, object> units, bool red)
+        {
+            double radius = Math.Max(SarMinRadius, FindZoneRadius(group, 0));
+            Color side = red ? Color.FromArgb(240, 70, 70) : Color.FromArgb(70, 150, 255);
+
+            foreach (object uo in units.Values)
+            {
+                var unit = uo as Dictionary<string, object>;
+                if (unit == null || Str(unit, "dead") == "true") continue;
+                string name = Str(unit, "name");
+                System.Text.RegularExpressions.Match m = RxSarPilot.Match(name);
+                if (!m.Success) continue;
+
+                var p = new Map_SarPilot { Name = name, Label = m.Groups[1].Value, Red = red, X = Num(unit, "x"), Y = Num(unit, "y"), R = radius };
+
+                // Centre de la zone : décalé au hasard de la vraie position (au plus SarCenterShift x rayon)
+                uint seed = SarSeed(name);
+                double a1 = SarNext(ref seed) * 2 * Math.PI, d1 = SarCenterShift * radius * Math.Sqrt(SarNext(ref seed));
+                p.CX = p.X + d1 * Math.Cos(a1);
+                p.CY = p.Y + d1 * Math.Sin(a1);
+
+                // Icône du pilote : un autre point au hasard dans la zone
+                double a2 = SarNext(ref seed) * 2 * Math.PI, d2 = SarIconSpread * radius * Math.Sqrt(SarNext(ref seed));
+                p.IX = p.CX + d2 * Math.Cos(a2);
+                p.IY = p.CY + d2 * Math.Sin(a2);
+
+                p.Zone = new Map_Drawing
+                {
+                    Name = name, Group = "sar", Kind = "Circle", Radius = radius, Dashed = true, Label = "Pilot search area",
+                    Line = Color.FromArgb(230, side), Fill = Color.FromArgb(32, side), Thickness = 2f
+                };
+                p.Zone.Points.Add(new double[] { p.CX, p.CY });
+                data.Pilots.Add(p);
             }
         }
 

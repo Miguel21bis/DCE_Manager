@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -785,99 +785,9 @@ namespace DCE_Manager
             // Doc et livrees custom selon les cases cochees par l'utilisateur)
             else if (columnName == "Export")
             {
-                using (var optionsDlg = new CampaignExportOptions_Form(name))
-                {
-                    if (optionsDlg.ShowDialog(_mainForm) != DialogResult.OK)
-                    {
-                        return;
-                    }
-
-                    bool includeLiveries = optionsDlg.IncludeLiveries;
-                    bool includeDoc = optionsDlg.IncludeDoc;
-
-                    using (var dlg = new SaveFileDialog())
-                    {
-                        dlg.Filter = "Campaign package (*.zip)|*.zip";
-                        dlg.FileName = name + ".zip";
-                        dlg.Title = "Export campaign '" + name + "'";
-
-                        if (dlg.ShowDialog() == DialogResult.OK)
-                        {
-                            List<string> liveryReport = null;
-                            bool cancelled = false;
-
-                            // Compression potentiellement tres longue (livrees = centaines de
-                            // Mo) : sur un thread du pool, sinon le thread UI ne pompe plus les
-                            // messages Windows (ContextSwitchDeadlock, appli figee).
-                            using (var progressForm = new CampaignProgress_Form("Export campaign"))
-                            {
-                                progressForm.Show(_mainForm);
-                                _mainForm.Enabled = false;
-
-                                var progress = new Progress<CampaignProgressInfo>(p => progressForm.UpdateProgress(p));
-                                IProgress<CampaignProgressInfo> reporter = progress;
-                                CancellationToken token = progressForm.Token;
-
-                                try
-                                {
-                                    liveryReport = await Task.Run(() => CampaignExporter.ExportCampaign(
-                                        basePath, name, dlg.FileName, includeLiveries, includeDoc,
-                                        p => reporter.Report(p), token), token);
-                                }
-                                catch (OperationCanceledException)
-                                {
-                                    cancelled = true;
-                                }
-                                catch (Exception ex)
-                                {
-                                    FormUtils.ErrorGeneral_BoxOrLog(ex, "Export campaign", name, true, true);
-                                    _mainForm.Enabled = true;
-                                    return;
-                                }
-                                finally
-                                {
-                                    _mainForm.Enabled = true;
-                                }
-                            }
-
-                            if (cancelled)
-                            {
-                                // Zip partiel inutilisable : on le supprime pour ne pas laisser
-                                // trainer une archive incomplete.
-                                try { if (File.Exists(dlg.FileName)) File.Delete(dlg.FileName); }
-                                catch (Exception ex) { FormUtils.LogRegister("Export annule, suppression du zip partiel impossible : " + ex.Message); }
-
-                                MessageBox.Show("Export cancelled.", "Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                                return;
-                            }
-
-                            // Compte-rendu dans une fenetre selectionnable/copiable : les chemins
-                            // complets sont longs et l'utilisateur doit pouvoir les recuperer.
-                            var warnings = liveryReport.Where(l => !l.StartsWith("Included:")).ToList();
-                            if (warnings.Count > 0)
-                            {
-                                string reportText = "Export done, but:" + Environment.NewLine + Environment.NewLine
-                                                  + string.Join(Environment.NewLine + Environment.NewLine, warnings);
-
-                                using (var reportForm = new CampaignExportReport_Form("Export - livery warnings", reportText))
-                                {
-                                    reportForm.ShowDialog(_mainForm);
-                                }
-                            }
-
-                            // Ouvre l'explorateur sur le dossier de destination, fichier
-                            // selectionne en surbrillance, sans lancer/ouvrir le zip lui-meme.
-                            Process.Start(new ProcessStartInfo()
-                            {
-                                FileName = "explorer.exe",
-                                Arguments = "/select,\"" + dlg.FileName + "\"",
-                                UseShellExecute = true
-                            });
-                        }
-                    }
-                }
-                return; // pas d'ouverture du panneau de droite apres un export, comme Delete/Clone
-            }
+                await CampaignExportOptions_Form.RunExportAsync(_mainForm, basePath, name);
+                return; // pas d'ouverture du panneau de droite apres un export
+            }// pas d'ouverture du panneau de droite apres un export, comme Delete/Clone
 
             // GARDE-FOU (point unique) : si le dossier de la campagne ou son fichier Init a
             // disparu — suppression en cours/récente, dossier déplacé, clonage interrompu...
@@ -894,24 +804,19 @@ namespace DCE_Manager
             _mainForm.dataGridViewCampaigns.ClearSelection();
             _mainForm.dataGridViewCampaigns.Rows[e.RowIndex].Selected = true;
 
-            // Coche automatiquement Init ou Active selon le nombre de missions jouées
+            // Nombre de missions jouées (colonne Missions de la grille)
             string nbMissionText = _mainForm.dataGridViewCampaigns.Rows[e.RowIndex].Cells["Missions"].Value?.ToString();
 
             int nbMission = 0;
             int.TryParse(nbMissionText, out nbMission);
 
-            // 1. Charger la campagne AVANT
-            CampaignEdit1(null, null, folderPath + "\\" + name, name);
+            // 1. Init ou Active AVANT de charger la campagne, pour que les grilles se chargent directement
+            //    dans le bon mode. Le choix déjà fait par l'utilisateur pour CETTE campagne pendant la session
+            //    est remis tel quel ; sinon défaut : 0 mission = Init, une ou plusieurs = Active.
+            Main_Form.Instance.CampaignView.ApplyOobMode(name, nbMission);
 
-            // 2. Ensuite seulement appliquer le state UI
-            if (nbMission <= 0)
-            {
-                Main_Form.Instance.CampaignView.SetOobInitMode(true);
-            }
-            else
-            {
-                Main_Form.Instance.CampaignView.SetOobActiveMode(true);
-            }
+            // 2. Puis charger la campagne
+            CampaignEdit1(null, null, folderPath + "\\" + name, name);
         }
 
         public void Campaign_CLONE_ClickOneEvent(object sender, EventArgs e, string path, string OldNameCamp)
@@ -964,8 +869,10 @@ namespace DCE_Manager
 
             Main_Form.Instance.CampaignView.EnableSaveButton(show_A);
             Main_Form.Instance.CampaignView.EnableResetButton(show_A);
-            Main_Form.Instance.CampaignView.SetOobInitMode(show_A);
-            Main_Form.Instance.CampaignView.SetOobActiveMode(show_A);
+
+            // Les radios Init/Active sont seulement grisés ou non : leur valeur ne change JAMAIS ici
+            // (elle est décidée par ApplyOobMode à l'ouverture de la campagne, puis par l'utilisateur).
+            Main_Form.Instance.CampaignView.EnableOobRadios(show_A);
 
             _mainForm.CampaignView.ShowCampaignName(show_B);
         }

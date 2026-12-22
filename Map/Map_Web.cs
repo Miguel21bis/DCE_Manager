@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -15,6 +15,21 @@ using DCE_Manager.Utils;
 
 namespace DCE_Manager
 {
+    // Un serveur de tuiles a refusé de répondre (403 = accès refusé, 429 = trop de requêtes)
+    internal class Map_TileProblem
+    {
+        public string StyleId = "";
+        public string Name = "";        // "Esri", "OpenStreetMap"... (pour le message)
+        public int Code;                // 403 ou 429
+        public DateTime Until;          // 429 : fin de la pause ; 403 : DateTime.MaxValue (on attend que l'utilisateur agisse)
+    }
+
+    // Lancée à la place d'un téléchargement quand le serveur refuse (ou vient de refuser) : on n'insiste pas
+    internal class Map_TileRefusedException : Exception
+    {
+        public Map_TileRefusedException(string message) : base(message) { }
+    }
+
     // Fond de carte pris sur le web, calé automatiquement sur les bases qui ont un code ICAO.
     //  1) liste des aéroports du monde (OurAirports, domaine public) : téléchargée une seule fois
     //  2) on retrouve chaque base par son code ICAO -> position réelle (lat/lon)
@@ -29,8 +44,12 @@ namespace DCE_Manager
         private const int MaxTiles = 200;      // zoom 9 pour la zone du Golfe (environ 140 tuiles, 3 Mo)
         private const string CalibVersion = "5";   // changer ce numéro force un nouveau téléchargement chez tout le monde
         private const double K0 = 0.9996;
+        private const int PauseMinutes429 = 2;     // "trop de requêtes" : on ne redemande rien pendant ce temps
 
         // Styles proposés. Chaque style a son dossier de cache (l'ancien cache OpenStreetMap est gardé tel quel).
+        // Attribution = texte COURT affiché en bas à droite de la carte (une seule ligne).
+        // Pour Esri : "Tiles © Esri" + les fournisseurs de données cités par le champ copyrightText du service (relevé le 2026-12-11).
+        // Le texte complet et les conditions sont dans l'écran CREDITS (ucAbout.cs). A relire de temps en temps : Esri change ces textes (Maxar est devenu Vantor).
         public static readonly List<Map_Style> Styles = new List<Map_Style>
         {
             new Map_Style { Id = "osm", Label = "Standard - OpenStreetMap (local names)", MaxZoom = 18,
@@ -39,19 +58,19 @@ namespace DCE_Manager
             // Les tuiles Carto sont devenues payantes (filigrane "API KEY REQUIRED") : remplacées par Esri, accessible sans clé, noms en lettres latines
             new Map_Style { Id = "esri_street", Label = "Streets - Esri World Street Map (Latin letters)", MaxZoom = 17,
                 Url = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-                Attribution = "Tiles © Esri, HERE, Garmin, OpenStreetMap contributors" },
+                Attribution = "Tiles © Esri - Sources: Esri, HERE, Garmin, OpenStreetMap contributors, and the GIS User Community" },
             new Map_Style { Id = "esri_topo", Label = "Topographic - Esri World Topo Map (Latin letters)", MaxZoom = 17,
                 Url = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
-                Attribution = "Tiles © Esri, HERE, Garmin, OpenStreetMap contributors" },
+                Attribution = "Tiles © Esri - Sources: Esri, HERE, Garmin, USGS, OpenStreetMap contributors, and the GIS User Community" },
             new Map_Style { Id = "topo", Label = "Relief and contour lines - OpenTopoMap", MaxZoom = 17,
                 Url = "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
                 Attribution = "© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)" },
             new Map_Style { Id = "esri_shaded", Label = "Shaded relief, no names - Esri", MaxZoom = 13,
                 Url = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}",
-                Attribution = "Tiles © Esri" },
+                Attribution = "Tiles © 2014 Esri" },
             new Map_Style { Id = "esri_sat", Label = "Satellite, no names - Esri World Imagery", MaxZoom = 17,
                 Url = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-                Attribution = "Tiles © Esri, Maxar, Earthstar Geographics" }
+                Attribution = "Tiles © Esri - Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community" }
         };
 
         private static string _currentStyleId;
@@ -120,6 +139,7 @@ namespace DCE_Manager
             {
                 _currentStyleId = value.Id;
                 SaveStyle();
+                ClearTileProblem();         // autre style = autre serveur : on réessaie
             }
         }
 
@@ -167,6 +187,7 @@ namespace DCE_Manager
         public static void ForgetCalibration(string campaign)
         {
             try { File.Delete(CalibPath(campaign)); } catch { }
+            ClearTileProblem();
         }
 
         // ------------------------------------------------------------------
@@ -368,8 +389,12 @@ namespace DCE_Manager
                     try
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(file));
-                        Download(TileUrl(CurrentStyle, z, tx, ty), file);
+                        DownloadTile(CurrentStyle, TileUrl(CurrentStyle, z, tx, ty), file);
                         Thread.Sleep(80);       // un seul téléchargement à la fois, sans brusquer le serveur
+                    }
+                    catch (Map_TileRefusedException)
+                    {
+                        throw;                  // le serveur refuse : inutile de demander les autres tuiles
                     }
                     catch (Exception ex)
                     {
@@ -427,6 +452,80 @@ namespace DCE_Manager
         internal static string TileUrl(Map_Style st, int z, int x, int y)
         {
             return st.Url.Replace("{z}", z.ToString()).Replace("{x}", x.ToString()).Replace("{y}", y.ToString());
+        }
+
+        // ------------------------------------------------------------------
+        //  Refus du serveur de tuiles (403 / 429) : on s'arrête, on le dit à l'utilisateur (message sur la carte)
+        // ------------------------------------------------------------------
+
+        private static readonly object _problemLock = new object();
+        private static Map_TileProblem _problem;
+
+        // Le refus en cours, ou null (aucun refus, ou pause terminée). Appelable depuis n'importe quel thread.
+        internal static Map_TileProblem CurrentProblem()
+        {
+            lock (_problemLock)
+            {
+                if (_problem != null && DateTime.Now >= _problem.Until) _problem = null;
+                return _problem;
+            }
+        }
+
+        internal static void ClearTileProblem()
+        {
+            lock (_problemLock) { _problem = null; }
+        }
+
+        private static string StyleOwner(Map_Style st)
+        {
+            if (st.Id.StartsWith("esri", StringComparison.OrdinalIgnoreCase)) return "Esri";
+            if (st.Id == "osm") return "OpenStreetMap";
+            if (st.Id == "topo") return "OpenTopoMap";
+            return st.Label;
+        }
+
+        private static void SetTileProblem(Map_Style st, int code)
+        {
+            lock (_problemLock)
+            {
+                _problem = new Map_TileProblem
+                {
+                    StyleId = st.Id,
+                    Name = StyleOwner(st),
+                    Code = code,
+                    Until = code == 429 ? DateTime.Now.AddMinutes(PauseMinutes429) : DateTime.MaxValue
+                };
+            }
+        }
+
+        private static string ProblemText(Map_TileProblem p)
+        {
+            if (p == null) return "The map server refused the tiles.";
+            return p.Name + " refused the map tiles (error " + p.Code + (p.Code == 429 ? ": too many requests). Try again in a few minutes." : ": access refused).");
+        }
+
+        // Comme Download, pour une tuile de fond : si le serveur de ce style a refusé il y a peu, on ne lui redemande rien.
+        // Un 403 ou un 429 est noté (message sur la carte) et signalé par Map_TileRefusedException. Les autres erreurs passent telles quelles.
+        internal static void DownloadTile(Map_Style st, string url, string dest)
+        {
+            Map_TileProblem p = CurrentProblem();
+            if (p != null && p.StyleId == st.Id)
+                throw new Map_TileRefusedException(ProblemText(p));
+
+            try
+            {
+                Download(url, dest);
+            }
+            catch (WebException ex)
+            {
+                HttpWebResponse resp = ex.Response as HttpWebResponse;
+                int code = resp != null ? (int)resp.StatusCode : 0;
+                if (code != 403 && code != 429) throw;
+
+                SetTileProblem(st, code);
+                FormUtils.LogRegister("Map_Web | " + StyleOwner(st) + " : error " + code + " (" + url + ")");
+                throw new Map_TileRefusedException(ProblemText(CurrentProblem()));
+            }
         }
 
         internal static void Download(string url, string dest)

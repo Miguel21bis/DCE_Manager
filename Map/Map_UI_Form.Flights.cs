@@ -21,6 +21,9 @@ namespace DCE_Manager
         //  - Bases   : fiche de la base choisie (altitude, pistes, fréquences, avions) + ses escadrons
         private void BuildMissionRight(Panel right, Panel noPosPanel)
         {
+            // Seul le CampaignMaker garde : la vue des deux camps (cases Blue / Red) et le bouton Audit. Tout le reste est ouvert à tous.
+            bool isCm = ParamConf.UserLevel == UserLevel.CampaignMaker;
+
             _tabs = new TabControl { Dock = DockStyle.Fill };
             _tabFlights = new TabPage("Flights") { Padding = new Padding(6) };
             _tabBases = new TabPage("Bases") { Padding = new Padding(6) };
@@ -41,8 +44,7 @@ namespace DCE_Manager
             _wpCard.LockToggled += WpLockToggled;
             cardHost.Controls.Add(_wpCard);
 
-            // CampaignMaker : type de départ du 1er waypoint (écrit au clic sur Save modification : seulement type et action du point)
-            if (ParamConf.UserLevel == UserLevel.CampaignMaker)
+            // Type de départ du 1er waypoint (écrit au clic sur Save modification : seulement type et action du point)
             {
                 // La liste est posée DANS la fiche, à la place de la valeur de la ligne "Start type" (c'est la fiche qui la place)
                 _cmbStart = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Size = new Size(210, 24), Enabled = false, Visible = false };
@@ -55,11 +57,12 @@ namespace DCE_Manager
                 _wpCard.EmbeddedKey = "Start type";
             }
             cardHost.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
+            BuildCoordPanel(cardHost);                  // saisie d'une position : sous la liste des waypoints, au-dessus de la fiche
+            BuildRenamePanel(cardHost);                 // changer le nom du waypoint : au-dessus de la saisie de position
             cardHost.Controls.Add(_wpList);
             cardHost.Controls.Add(_wpTitle);
 
-            // CampaignMaker, mode crayon : ajouter / supprimer un waypoint (aussi par clic droit sur la carte)
-            if (ParamConf.UserLevel == UserLevel.CampaignMaker)
+            // Mode crayon : ajouter / supprimer un waypoint (aussi par clic droit sur la carte)
             {
                 var wpTip = new ToolTip { AutoPopDelay = 20000, InitialDelay = 250, ReshowDelay = 100, ShowAlways = true };
                 _wpTitle.Height = 30;
@@ -78,8 +81,7 @@ namespace DCE_Manager
                 };
             }
 
-            // CampaignMaker, mode crayon : nombre d'avions du vol choisi (écrit au clic sur Save modification) et audit du vol
-            if (ParamConf.UserLevel == UserLevel.CampaignMaker)
+            // Mode crayon : nombre d'avions du vol choisi (écrit au clic sur Save modification), audit du vol (CampaignMaker) et suppression du vol
             {
                 _toolsTip = new ToolTip { AutoPopDelay = 20000, InitialDelay = 250, ReshowDelay = 100, ShowAlways = true };
                 _toolsPanel = new Panel { Dock = DockStyle.Top, Height = 40 };
@@ -87,12 +89,12 @@ namespace DCE_Manager
                 _numAircraft = new NumericUpDown { Minimum = 1, Maximum = 4, Value = 1, Location = new Point(62, 7), Size = new Size(52, 26), Enabled = false };
                 _numAircraft.ValueChanged += (s, e) => AircraftCountChanged();
                 _toolsTip.SetToolTip(_numAircraft, "NUMBER OF AIRCRAFT\nNumber of aircraft (1 to 4) of the flight chosen in the list. Added aircraft are copies of the last one (new unit id, name, onboard number, callsign number, formation spot); removed ones are the last ones. Nothing is written until you press Save modification (copy kept in <name>.wpt_backup). Not changed: the briefing text and the squadron roster of DCE. Active in pencil mode only.");
-                _btnAudit = new Button { Text = "Audit", Location = new Point(122, 4), Size = new Size(80, 30), Enabled = false };
+                _btnAudit = new Button { Text = "Audit", Location = new Point(122, 4), Size = new Size(80, 30), Enabled = false, Visible = isCm };
                 _btnAudit.Click += (s, e) => AuditShownFlight();
                 _toolsTip.SetToolTip(_btnAudit, "FLIGHT AUDIT\nRead only. Lists everything in the mission file that touches the chosen flight: ids, names, aircraft, triggers, other flights that point at it, scripts, and whether the ids are unique. Active in pencil mode only.");
-                _btnRemove = new Button { Text = "Delete...", Location = new Point(208, 4), Size = new Size(84, 30), Enabled = false };
+                _btnRemove = new Button { Text = "Delete...", Location = new Point(isCm ? 208 : 122, 4), Size = new Size(84, 30), Enabled = false };
                 _btnRemove.Click += (s, e) => RemoveShownFlight();
-                _toolsTip.SetToolTip(_btnRemove, "DELETE / DISABLE FLIGHT\nDelete the chosen flight, the whole package, or only disable the flight (it stays in the file but is never activated). Triggers that use it are cleaned; flights that follow it are moved to another flight of the package. Nothing is written until you press Save modification. Player flights can not be removed. Active in pencil mode only.");
+                _toolsTip.SetToolTip(_btnRemove, "DELETE / DISABLE FLIGHT\nDelete the chosen flight, the whole package, or only disable the flight (it stays in the file but is never activated). A deleted flight goes away from the list and the map at once; a disabled one stays, in grey with DISABLED. Ctrl+Z brings back the last changes (up to 5). Triggers that use it are cleaned; flights that follow it are moved to another flight of the package. Nothing is written until you press Save modification. Player flights can not be removed. Active in pencil mode only.");
                 _toolsPanel.Controls.Add(lblAc);
                 _toolsPanel.Controls.Add(_numAircraft);
                 _toolsPanel.Controls.Add(_btnAudit);
@@ -115,18 +117,7 @@ namespace DCE_Manager
             _tabFlights.Controls.Add(cardHost);
             _tabFlights.Controls.Add(_flightSlot);      // la liste elle-même (_flightPop) est posée par-dessus, voir PlaceFlightPop
 
-            // CampaignMaker : les deux camps sont chargés, ces cases en masquent un ou l'autre
-            if (ParamConf.UserLevel == UserLevel.CampaignMaker)
-            {
-                var camps = new Panel { Dock = DockStyle.Top, Height = 26 };
-                _chkBlueFlights = new CheckBox { Text = "Blue flights", Checked = true, AutoSize = true, Location = new Point(4, 4), ForeColor = Color.FromArgb(30, 90, 200) };
-                _chkRedFlights = new CheckBox { Text = "Red flights", Checked = true, AutoSize = true, Location = new Point(120, 4), ForeColor = Color.FromArgb(200, 40, 40) };
-                _chkBlueFlights.CheckedChanged += (s, e) => ApplyCampFilter();
-                _chkRedFlights.CheckedChanged += (s, e) => ApplyCampFilter();
-                camps.Controls.Add(_chkBlueFlights);
-                camps.Controls.Add(_chkRedFlights);
-                _tabFlights.Controls.Add(camps);        // Top : le dernier ajouté est le plus haut
-            }
+            BuildListHeader(isCm);      // cases Blue / Red (CampaignMaker) et choix du libellé : voir Map_FlightLabel.cs
 
             _tabFlights.Controls.Add(_flightPop);
             _flightPop.BringToFront();
@@ -144,24 +135,34 @@ namespace DCE_Manager
             _baseHost.Controls.Add(noPosPanel);     // Top : le dernier ajouté est le plus haut
             _baseHost.Controls.Add(_listSquads);
             _baseHost.Controls.Add(_baseCard);
-            if (_parkBar != null) _baseHost.Controls.Add(_parkBar);        // CampaignMaker : barre des places d'hélicoptère, tout en haut de l'onglet
+            if (_parkBar != null) _baseHost.Controls.Add(_parkBar);        // barre des places d'hélicoptère, tout en haut de l'onglet
             _tabBases.Controls.Add(_baseHost);
 
             // --- Briefing : la partie du briefing de la mission qui concerne le vol choisi ---
             _tabBrief = new TabPage("Briefing") { Padding = new Padding(6) };
             _briefBox = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, ScrollBars = RichTextBoxScrollBars.Both, Font = new Font("Consolas", 8.5f), BackColor = Color.FromArgb(250, 251, 253), BorderStyle = BorderStyle.FixedSingle };
-            _btnDatacard = new Button { Text = "Datacard (image)...", Dock = DockStyle.Top, Height = 28, Enabled = false };
-            _btnDatacard.Click += (s, e) => OpenDatacard();
             _briefMode = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
             _briefMode.Items.AddRange(new object[] { "This flight", "Side briefing (blue / red task)", "Mission description" });
             _briefMode.SelectedIndex = 0;
             _briefMode.SelectedIndexChanged += (s, e) => UpdateBriefing(_shownFlight);
             _tabBrief.Controls.Add(_briefBox);
             _tabBrief.Controls.Add(_briefMode);
-            _tabBrief.Controls.Add(_btnDatacard);
+
+            // --- Datacard : un onglet qui sert de bouton. Un clic ouvre la fenêtre de la datacard du vol choisi ;
+            //     on reste sur l'onglet d'avant (l'onglet lui-même n'est jamais affiché : trop petit pour la datacard) ---
+            var tabCard = new TabPage("Datacard") { ToolTipText = "Open the datacard of the chosen flight (image, can be saved as PNG)." };
+            _tabs.ShowToolTips = true;
+            _tabs.Selecting += (s, e) =>
+            {
+                if (e.TabPage != tabCard) return;
+                e.Cancel = true;                    // on ne change pas d'onglet
+                if (_shownFlight == null) { _lblStatus.Text = "Datacard: choose a flight first (list or map)."; return; }
+                BeginInvoke(new Action(OpenDatacard));     // la fenêtre s'ouvre après le clic, pas pendant le changement d'onglet
+            };
 
             _tabs.TabPages.Add(_tabFlights);
             _tabs.TabPages.Add(_tabBrief);
+            _tabs.TabPages.Add(tabCard);
             _tabs.TabPages.Add(_tabBases);
             right.Controls.Add(_tabs);
 
@@ -343,7 +344,7 @@ namespace DCE_Manager
                 string txt = _txtFlName.Text.Trim();
                 if (txt != "") q = q.Where(f => f.Name.IndexOf(txt, StringComparison.OrdinalIgnoreCase) >= 0 || f.Title.IndexOf(txt, StringComparison.OrdinalIgnoreCase) >= 0);
             }
-            return q.OrderBy(x => x.IsPlayer ? 0 : (x.IsPackage ? 1 : 2)).ThenBy(x => x.Title, StringComparer.OrdinalIgnoreCase);
+            return q.OrderBy(x => x.IsPlayer ? 0 : (x.IsPackage ? 1 : 2)).ThenBy(x => Map_FlightLabel.SortKey(x), StringComparer.OrdinalIgnoreCase);
         }
 
         // Un filtre a changé : la liste est refaite, les vols choisis qui y sont encore le restent (les autres restent choisis sur la carte)
@@ -433,10 +434,12 @@ namespace DCE_Manager
 
         private bool _syncCamps;
 
-        // Zones radar : EWR au sol (toujours) + AWACS des camps affichés. Le bouton est grisé s'il n'y a rien à montrer.
+        // Zones radar : EWR au sol (toujours) + AWACS des camps affichés (pas les AWACS désactivés). Le bouton est grisé s'il n'y a rien à montrer.
         private void RefreshRadars()
         {
             if (_chkRadars == null || _view == null) return;
+
+            _view.SetPilotsShown(_chkBlueFlights == null || _chkBlueFlights.Checked, _chkRedFlights == null || _chkRedFlights.Checked);    // pilotes éjectés : mêmes camps que les vols
 
             var list = new List<Map_Drawing>(_ewrCircles);
             list.AddRange(Map_Flights.BuildRadars(VisibleFlights()));
@@ -446,13 +449,25 @@ namespace DCE_Manager
             _view.SetDrawingsVisible("radars", list.Count > 0 && _chkRadars.Checked);
         }
 
-        // Vols des camps cochés (sans les cases, tous)
+        // Vols des camps cochés (sans les cases, tous).
+        // Les suppressions en attente (bouton Delete..., pas encore écrites) n'y sont plus : elles disparaissent de la liste, de la carte, des radars.
+        // Les désactivations en attente restent, marquées DisablePending (gris, "DISABLED (not saved)").
         private List<Map_Flight> VisibleFlights()
         {
             if (_missionData == null) return new List<Map_Flight>();
             bool blue = _chkBlueFlights == null || _chkBlueFlights.Checked;
             bool red = _chkRedFlights == null || _chkRedFlights.Checked;
-            return _missionData.Flights.Where(f => f.Side == "red" ? red : blue).ToList();
+
+            var list = new List<Map_Flight>();
+            foreach (Map_Flight f in _missionData.Flights)
+            {
+                string tag;
+                bool pending = _pendingRemove.TryGetValue(f.Name, out tag);
+                f.DisablePending = pending && tag.StartsWith("disable", StringComparison.Ordinal);
+                if (pending && !f.DisablePending) continue;         // supprimé (en attente du Save) : plus affiché nulle part
+                if (f.Side == "red" ? red : blue) list.Add(f);
+            }
+            return list;
         }
 
         // Case Blue / Red cochée ou décochée : on reconstruit les tracés avec les vols restants
@@ -547,13 +562,13 @@ namespace DCE_Manager
             f.WriteDebug(_missionData.StartTime, "after drop / edit of WP " + index);
         }
 
-        // Le bouton disquette : CampaignMaker, et au moins un waypoint déplacé
+        // Le bouton disquette : au moins un changement en attente
         private void UpdateSaveWpt()
         {
             RefreshIssues();
             if (_btnSaveWpt == null) return;
-            _btnSaveWpt.Enabled = ParamConf.UserLevel == UserLevel.CampaignMaker && _missionData != null && _missionFile != ""
-                && (_missionData.Flights.Any(q => q.Edited) || _unitRows.Count > 0 || _pendingFreq.Count > 0 || _pendingPresets.Count > 0 || _pendingRemove.Count > 0 || _pendingCamp.Count > 0 || Map_RunwayData.HasPending || _parkDirty.Count > 0);
+            _btnSaveWpt.Enabled = _missionData != null && _missionFile != ""
+                && (_missionData.Flights.Any(q => q.Edited) || _unitRows.Count > 0 || _pendingFreq.Count > 0 || _pendingPresets.Count > 0 || _pendingRemove.Count > 0 || _pendingCamp.Count > 0 || Map_RunwayData.HasPending || _parkDirty.Count > 0 || _drawDirty);
         }
 
         // Écrit les waypoints déplacés dans le fichier mission (avec copie de sécurité), puis relit la mission
@@ -562,19 +577,39 @@ namespace DCE_Manager
             if (_missionData == null || _missionFile == "") return;
             List<Map_Flight> edited = _missionData.Flights.Where(q => q.Edited).ToList();
             bool parks = _parkDirty.Count > 0;
-            if (edited.Count == 0 && _unitRows.Count == 0 && _pendingFreq.Count == 0 && _pendingPresets.Count == 0 && _pendingRemove.Count == 0 && _pendingCamp.Count == 0 && !Map_RunwayData.HasPending && !parks) return;
+            if (edited.Count == 0 && _unitRows.Count == 0 && _pendingFreq.Count == 0 && _pendingPresets.Count == 0 && _pendingRemove.Count == 0 && _pendingCamp.Count == 0 && !Map_RunwayData.HasPending && !parks && !_drawDirty) return;
 
-            // 0) pistes (réglage de la carte, écrit dans dce_data_user.ini : pas dans le fichier mission)
-            if (Map_RunwayData.HasPending && !CommitRunways()) return;
-            if (edited.Count == 0 && _unitRows.Count == 0 && _pendingFreq.Count == 0 && _pendingPresets.Count == 0 && _pendingRemove.Count == 0 && _pendingCamp.Count == 0 && !parks)
+            // Le fichier mission est-il ouvert ailleurs ? Alors rien ne peut y être écrit : on le dit tout de suite, les modifications restent en attente
+            if (_drawDirty || edited.Count > 0 || _unitRows.Count > 0 || _pendingFreq.Count > 0 || _pendingPresets.Count > 0 || _pendingRemove.Count > 0)
             {
-                UpdateTitle();
-                UpdateSaveWpt();
-                return;
+                string busy;
+                if (Map_Drawings.MissionFileBusy(_missionFile, out busy))
+                {
+                    MessageBox.Show(this, busy + "\n\nNothing was written. Your changes are kept on the map: close the other program, then press Save modification again.", "Save modification", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
             }
 
             var messages = new List<string>();
             string message;
+
+            // 0) pistes (réglage de la carte, écrit dans dce_data_user.ini : pas dans le fichier mission)
+            if (Map_RunwayData.HasPending && !CommitRunways()) return;
+
+            // 0b) dessins et marqueurs de la palette (écrits dans le .miz)
+            if (_drawDirty)
+            {
+                if (SaveDrawItemsNow(out message)) messages.Add(message);
+                else { MessageBox.Show(this, message, "Drawing tools", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            }
+
+            if (edited.Count == 0 && _unitRows.Count == 0 && _pendingFreq.Count == 0 && _pendingPresets.Count == 0 && _pendingRemove.Count == 0 && _pendingCamp.Count == 0 && !parks)
+            {
+                if (messages.Count > 0) _lblStatus.Text = string.Join("   ", messages);
+                UpdateTitle();
+                UpdateSaveWpt();
+                return;
+            }
 
             // 1) waypoints déplacés
             if (edited.Count > 0)
@@ -586,6 +621,8 @@ namespace DCE_Manager
                 }
                 messages.Add(message);
             }
+
+            if (edited.Count > 0) { string bm = Map_Drawings.UpdateBriefings(_missionFile, edited); if (bm != "") messages.Add(bm); }
 
             // 2) nombre d'avions demandé (le fichier est relu à chaque vol)
             string keepName = _shownFlight == null ? "" : _shownFlight.Name;
@@ -627,6 +664,7 @@ namespace DCE_Manager
                 else MessageBox.Show(this, message, "Delete flight", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             _pendingRemove.Clear();
+            _removeUndo.Clear();                // écrit : Ctrl+Z ne peut plus les ramener
 
             // 3b) variables de campL (debug, traces) : camp_status.lua du .miz
             foreach (KeyValuePair<string, bool> kv in _pendingCamp.ToList())
@@ -652,7 +690,35 @@ namespace DCE_Manager
             UpdateSaveWpt();
         }
 
-        // ---- Vol choisi : nombre d'avions et audit (CampaignMaker) ----
+        // ---- Fichier mission ouvert / bloqué ailleurs : avertissement à l'ouverture de la carte (une fois par fichier) ----
+
+        private string _busyWarnedFor = "";
+
+        private void CheckMissionFileBusy()
+        {
+            string reason;
+            if (!_missionMode || string.IsNullOrEmpty(_missionFile) || !Map_Drawings.MissionFileBusy(_missionFile, out reason))
+            {
+                _busyWarnedFor = "";            // libre (ou pas de fichier) : un prochain blocage sera signalé de nouveau
+                return;
+            }
+
+            _lblStatus.Text = "WARNING: " + reason + " Save modification will fail until it is closed.";
+            if (_busyWarnedFor == _missionFile) return;
+            _busyWarnedFor = _missionFile;
+
+            string text = reason + "\n\nYou can look at the map and prepare changes, but Save modification will fail while the file is open there. Close the other program first.";
+            Action show = () => MessageBox.Show(this, text, "Mission file in use", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (IsHandleCreated && Visible) BeginInvoke(show);
+            else
+            {
+                EventHandler once = null;
+                once = (s, e) => { Shown -= once; BeginInvoke(show); };      // la fenêtre n'est pas encore affichée : on attend
+                Shown += once;
+            }
+        }
+
+        // ---- Vol choisi : nombre d'avions et audit ----
 
         private void UpdateFlightTools()
         {
@@ -661,11 +727,7 @@ namespace DCE_Manager
             bool on = f != null && _chkMove != null && _chkMove.Checked;
             _numAircraft.Enabled = on;
             _btnAudit.Enabled = on;
-            if (_btnRemove != null)
-            {
-                _btnRemove.Enabled = on && !f.IsPlayer;
-                _btnRemove.Text = f != null && _pendingRemove.ContainsKey(f.Name) ? "Undo" : "Delete...";
-            }
+            if (_btnRemove != null) _btnRemove.Enabled = on && !f.IsPlayer;       // l'annulation se fait par Ctrl+Z (le vol supprimé n'est plus affiché)
             RebuildUnitsPanel();
             UpdateWpTools(f, _wpList == null ? -1 : _wpList.SelectedIndex);
             if (f == null) return;
@@ -681,6 +743,8 @@ namespace DCE_Manager
 
         private void UpdateWpTools(Map_Flight f, int index)
         {
+            UpdateCoordTools(f, index);         // saisie d'une position : mêmes conditions (mode crayon, waypoint choisi)
+            UpdateRenameTools(f, index);        // nom du waypoint : mêmes conditions
             if (_btnAddWp == null || _btnDelWp == null) return;
             bool pencil = f != null && _chkMove != null && _chkMove.Checked;
             string why;
@@ -745,9 +809,305 @@ namespace DCE_Manager
         // Après un ajout / une suppression : tracé, listes, fiches, radars et bouton Save (comme après un déplacement)
         private void AfterStructureEdit(Map_Flight f, int select)
         {
+            _view.ClearWpGroup();
             _view.ReplaceFlightDrawings(f.Name, Map_Flights.BuildPlans(new[] { f }));
             OnWaypointDropped(f.Name, select);
             _view.SetSelectedWaypoint(f.Name, select);
+        }
+
+        // ------------------------------------------------------------------
+        //  Saisie d'une position (mode crayon) : on colle des coordonnées, le waypoint choisi s'y déplace.
+        //  La lecture du texte est dans Map_CoordParser (formats reconnus tout seuls).
+        // ------------------------------------------------------------------
+
+        private Panel _coordPanel;
+        private TextBox _txtCoord;
+        private Button _btnCoordGo;
+        private Label _lblCoordInfo;
+
+        private const string CoordHint = "Paste a position, then press Enter.\nlat / lon, N 66.46.17 E29.05.00, or x = ..., y = ...";
+        private const double CoordFarM = 300000;        // au-delà : confirmation avant de déplacer
+
+        private void BuildCoordPanel(Control host)
+        {
+            _coordPanel = new Panel { Dock = DockStyle.Top, Height = 100 };
+            var caption = new Label { Text = "Move to a position", Location = new Point(0, 2), Size = new Size(200, 16), Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
+
+            // Plusieurs lignes : on peut coller la latitude et la longitude sur deux lignes. Entrée valide (Maj + Entrée = nouvelle ligne).
+            _txtCoord = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.None, Font = new Font("Consolas", 9f), Location = new Point(0, 20), Size = new Size(200, 40), Enabled = false };
+            _btnCoordGo = new Button { Text = "Move WP", Size = new Size(80, 26), Location = new Point(210, 20), Enabled = false };
+            _lblCoordInfo = new Label { Location = new Point(0, 64), Size = new Size(290, 34), ForeColor = Color.DimGray, Font = new Font("Segoe UI", 8.5f), Text = CoordHint };
+
+            _txtCoord.TextChanged += (s, e) => UpdateCoordPreview();
+            _txtCoord.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter && !e.Shift)
+                {
+                    e.SuppressKeyPress = true;
+                    e.Handled = true;
+                    CoordGoClicked();
+                }
+            };
+            _btnCoordGo.Click += (s, e) => CoordGoClicked();
+            _coordPanel.Resize += (s, e) =>
+            {
+                int w = _coordPanel.ClientSize.Width;
+                _btnCoordGo.Left = Math.Max(0, w - _btnCoordGo.Width);
+                _txtCoord.Width = Math.Max(80, _btnCoordGo.Left - 6);
+                _lblCoordInfo.Width = Math.Max(100, w);
+                caption.Width = Math.Max(100, w);
+            };
+
+            var tip = new ToolTip { AutoPopDelay = 25000, InitialDelay = 250, ReshowDelay = 100, ShowAlways = true };
+            tip.SetToolTip(_txtCoord, "MOVE THE CHOSEN WAYPOINT TO A POSITION\nPaste the position on one or two lines. The format is found by itself:\nN 66.46.17 E29.05.00  (degrees.minutes.seconds)\n66.852971  29.969821  (latitude, longitude; also on two lines)\n-- lat 66.852971  lon 29.969821\nx = -100319.7, y = 329651.41  (DCS: x = north, y = east)\nEnter or the Move WP button moves the waypoint (Shift + Enter = new line). The line below shows how the text was understood.\nLatitude / longitude need the projection of the theatre. Airfield waypoints can not be moved. Active in pencil mode only.");
+            tip.SetToolTip(_btnCoordGo, "Move the chosen waypoint to the typed position (same as Enter). Active in pencil mode only.");
+
+            _coordPanel.Controls.Add(caption);
+            _coordPanel.Controls.Add(_txtCoord);
+            _coordPanel.Controls.Add(_btnCoordGo);
+            _coordPanel.Controls.Add(_lblCoordInfo);
+            host.Controls.Add(_coordPanel);
+        }
+
+        // Actif : mode crayon, un waypoint choisi, et ce n'est pas un waypoint d'aérodrome (même règle que le glisser à la souris)
+        private void UpdateCoordTools(Map_Flight f, int index)
+        {
+            if (_coordPanel == null || _txtCoord == null) return;
+
+            bool pencil = f != null && _chkMove != null && _chkMove.Checked && index >= 0 && index < f.Waypoints.Count;
+            bool airfield = pencil && f.Waypoints[index].Role == "airfield";
+            bool on = pencil && !airfield;
+
+            if (_txtCoord.Enabled != on)
+            {
+                _txtCoord.Enabled = on;
+                _btnCoordGo.Enabled = on;
+                if (!on && _txtCoord.Text != "") _txtCoord.Clear();
+            }
+
+            if (!on)
+            {
+                _lblCoordInfo.ForeColor = Color.DimGray;
+                if (airfield) _lblCoordInfo.Text = "This waypoint is on an airfield:\nit can not be moved.";
+                else if (f == null || index < 0) _lblCoordInfo.Text = "Choose a waypoint to move it to a typed position.";
+                else _lblCoordInfo.Text = "Switch on the pencil mode to move\nthis waypoint to a typed position.";
+                return;
+            }
+            UpdateCoordPreview();
+        }
+
+        // Ce que le texte tapé veut dire, avant de déplacer quoi que ce soit
+        private void UpdateCoordPreview()
+        {
+            if (_lblCoordInfo == null || _txtCoord == null || !_txtCoord.Enabled) return;
+
+            if (_txtCoord.Text.Trim() == "")
+            {
+                _lblCoordInfo.ForeColor = Color.DimGray;
+                _lblCoordInfo.Text = CoordHint;
+                return;
+            }
+
+            double x, y;
+            string info;
+            if (!TryCoordTarget(_txtCoord.Text, out x, out y, out info))
+            {
+                _lblCoordInfo.ForeColor = Color.Firebrick;
+                _lblCoordInfo.Text = info;
+                return;
+            }
+
+            _lblCoordInfo.ForeColor = Color.FromArgb(30, 110, 50);
+            Map_Flight f = _shownFlight;
+            int i = _wpList == null ? -1 : _wpList.SelectedIndex;
+            if (f != null && i >= 0 && i < f.Waypoints.Count)
+            {
+                Map_Waypoint w = f.Waypoints[i];
+                double d = Math.Sqrt((x - w.X) * (x - w.X) + (y - w.Y) * (y - w.Y));
+                info += "\n" + Map_Units.Dist(d) + " from the current position" + (d > CoordFarM ? " (far: you will be asked)" : "");
+            }
+            _lblCoordInfo.Text = info;
+        }
+
+        // Projection de la carte : celle du fond si on l'a, sinon celle du théâtre de la campagne (null si aucune : alors seul x / y marche)
+        private Map_Projection CoordProjection()
+        {
+            Map_Projection p = _background != null ? _background.Proj : null;
+            if (p == null && _view != null) p = _view.MagProj;
+            return p;
+        }
+
+        // Texte -> position DCS (x = nord, y = est). info = ce qui a été compris (true) ou la raison du refus (false).
+        private bool TryCoordTarget(string text, out double x, out double y, out string info)
+        {
+            x = 0; y = 0; info = "";
+            Map_CoordResult r = Map_CoordParser.Parse(text);
+            if (!r.Ok) { info = r.Message; return false; }
+
+            Map_Projection p = CoordProjection();
+            if (r.IsDcs)
+            {
+                x = r.X; y = r.Y;
+            }
+            else
+            {
+                if (p == null)
+                {
+                    info = "Latitude / longitude need the projection of this theatre, which is not known here.\nUse x = ..., y = ... instead.";
+                    return false;
+                }
+                Map_Web.LatLonToDcs(p, r.Lat, r.Lon, out x, out y);
+            }
+
+            if (double.IsNaN(x) || double.IsNaN(y) || double.IsInfinity(x) || double.IsInfinity(y))
+            {
+                x = 0; y = 0;
+                info = "This position can not be placed on the map.";
+                return false;
+            }
+
+            info = r.Format + ":  x " + Math.Round(x).ToString(CultureInfo.InvariantCulture) + ",  y " + Math.Round(y).ToString(CultureInfo.InvariantCulture);
+            if (r.IsDcs && p != null)
+            {
+                double lat, lon;
+                Map_Web.DcsToLatLon(p, x, y, out lat, out lon);
+                if (!double.IsNaN(lat) && !double.IsNaN(lon))
+                    info += "  (" + lat.ToString("0.0000", CultureInfo.InvariantCulture) + ", " + lon.ToString("0.0000", CultureInfo.InvariantCulture) + ")";
+            }
+            return true;
+        }
+
+        private void CoordGoClicked()
+        {
+            Map_Flight f = _shownFlight;
+            int i = _wpList == null ? -1 : _wpList.SelectedIndex;
+            if (f == null || i < 0 || i >= f.Waypoints.Count) return;
+            if (_chkMove == null || !_chkMove.Checked) return;
+
+            Map_Waypoint w = f.Waypoints[i];
+            if (w.Role == "airfield")
+            {
+                MessageBox.Show(this, "A waypoint on an airfield can not be moved.", "Move a waypoint", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            double x, y;
+            string info;
+            if (!TryCoordTarget(_txtCoord.Text, out x, out y, out info))
+            {
+                MessageBox.Show(this, info, "Move a waypoint", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            double dist = Math.Sqrt((x - w.X) * (x - w.X) + (y - w.Y) * (y - w.Y));
+            if (dist > CoordFarM)
+            {
+                string ask = "The new position is " + Map_Units.Dist(dist) + " away from the current one.\nMove the waypoint anyway?";
+                if (MessageBox.Show(this, ask, "Move a waypoint", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            }
+
+            f.MoveWaypoint(i, x, y);
+            AfterStructureEdit(f, i);           // tracé, listes, fiches, radars, bouton Save (comme après un glisser)
+            _view.CenterOnSelectedWaypoint();
+            _txtCoord.Clear();
+        }
+
+        // ------------------------------------------------------------------
+        //  Nom du waypoint (mode crayon) : champ + bouton Rename, sous la liste des waypoints.
+        //  Le nom entier est remplacé (le \"307 / 11 / 2 mn\" des noms DCE est donc perdu : DCE le refait à la prochaine génération).
+        // ------------------------------------------------------------------
+
+        private Panel _renPanel;
+        private TextBox _txtRename;
+        private Button _btnRename;
+        private string _renKey = "";            // vol + numéro du waypoint dont le nom est dans le champ (pour ne pas écraser ce que l'utilisateur tape)
+
+        private const int WpNameMax = 40;
+
+        private void BuildRenamePanel(Control host)
+        {
+            _renPanel = new Panel { Dock = DockStyle.Top, Height = 54 };
+            var caption = new Label { Text = "Waypoint name", Location = new Point(0, 2), Size = new Size(200, 16), Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
+            _txtRename = new TextBox { Location = new Point(0, 22), Size = new Size(200, 24), MaxLength = WpNameMax, Enabled = false };
+            _btnRename = new Button { Text = "Rename", Size = new Size(80, 26), Location = new Point(210, 21), Enabled = false };
+
+            _txtRename.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.SuppressKeyPress = true;
+                    e.Handled = true;
+                    RenameClicked();
+                }
+            };
+            _btnRename.Click += (s, e) => RenameClicked();
+            _renPanel.Resize += (s, e) =>
+            {
+                int w = _renPanel.ClientSize.Width;
+                _btnRename.Left = Math.Max(0, w - _btnRename.Width);
+                _txtRename.Width = Math.Max(80, _btnRename.Left - 6);
+                caption.Width = Math.Max(100, w);
+            };
+
+            var tip = new ToolTip { AutoPopDelay = 25000, InitialDelay = 250, ReshowDelay = 100, ShowAlways = true };
+            tip.SetToolTip(_txtRename, "NAME OF THE CHOSEN WAYPOINT (up to " + WpNameMax + " characters)\nEnter or the Rename button applies it. It is written to the mission with Save modification.\nCareful: DCE scripts look at some names (IP, Target, Egress, Split, Join, Attack, Assemble, CAP, Land...). The marker shape on the map follows the name too.\nActive in pencil mode only.");
+            tip.SetToolTip(_btnRename, "Rename the chosen waypoint (same as Enter). Active in pencil mode only.");
+
+            _renPanel.Controls.Add(caption);
+            _renPanel.Controls.Add(_txtRename);
+            _renPanel.Controls.Add(_btnRename);
+            host.Controls.Add(_renPanel);
+        }
+
+        // Actif : mode crayon et un waypoint choisi. Le champ montre le nom du waypoint, et n'est rempli qu'au changement de waypoint.
+        private void UpdateRenameTools(Map_Flight f, int index)
+        {
+            if (_renPanel == null || _txtRename == null) return;
+
+            bool on = f != null && _chkMove != null && _chkMove.Checked && index >= 0 && index < f.Waypoints.Count;
+            if (_txtRename.Enabled != on)
+            {
+                _txtRename.Enabled = on;
+                _btnRename.Enabled = on;
+            }
+
+            string key = on ? f.Name + "|" + index : "";
+            if (key != _renKey)
+            {
+                _renKey = key;
+                _txtRename.Text = on ? f.Waypoints[index].ShortName : "";
+            }
+        }
+
+        private void RenameClicked()
+        {
+            Map_Flight f = _shownFlight;
+            int i = _wpList == null ? -1 : _wpList.SelectedIndex;
+            if (f == null || i < 0 || i >= f.Waypoints.Count) return;
+            if (_chkMove == null || !_chkMove.Checked) return;
+
+            // Une seule ligne, sans caractères de contrôle, longueur limitée
+            string text = Regex.Replace(_txtRename.Text ?? "", @"[\x00-\x1F\x7F]+", " ").Trim();
+            if (text.Length > WpNameMax) text = text.Substring(0, WpNameMax).Trim();
+            if (text == "")
+            {
+                MessageBox.Show(this, "Type a name for the waypoint.", "Rename a waypoint", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            Map_Waypoint w = f.Waypoints[i];
+            if (text == w.ShortName) return;                // rien à changer
+
+            // Un nom que DCE reconnaît (IP, Target, Egress...) : on prévient avant de le perdre
+            if (w.Role != "airfield" && w.ShortName != "" && Map_Flights.Classify(new Map_Waypoint { Name = w.ShortName }) != "standard")
+            {
+                string ask = "The name \"" + w.ShortName + "\" is one that DCE scripts recognize.\nRenaming this waypoint can change how it is handled at the next mission generation (and its marker shape on the map).\n\nRename it anyway?";
+                if (MessageBox.Show(this, ask, "Rename a waypoint", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            }
+
+            if (!f.RenameWaypoint(i, text)) return;
+            AfterStructureEdit(f, i);                       // tracé (le marqueur peut changer), listes, fiches, bouton Save
+            if (_txtRename != null) _txtRename.Text = f.Waypoints[i].ShortName;
         }
 
         // ---- Cadre des avions du vol choisi ----

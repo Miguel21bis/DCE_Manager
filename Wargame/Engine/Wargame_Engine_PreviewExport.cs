@@ -907,7 +907,7 @@ namespace DCE_Manager
         }
 
         // Init/conf_mod.lua : mission_ini.current_date = date du tour, setDateInNextMission = true (lu par BAT_SkipMission.lua)
-        private static string WriteConfModDate(string campaignFolder, DateTime when)
+        public static string WriteConfModDate(string campaignFolder, DateTime when)
         {
             string path = Path.Combine(campaignFolder, "Init", "conf_mod.lua");
             if (!File.Exists(path)) return "Init/conf_mod.lua not found : date NOT written";

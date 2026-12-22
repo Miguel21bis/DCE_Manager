@@ -157,6 +157,7 @@ namespace DCE_Manager
         {
             Lua lua = new Lua();
             lua.State.Encoding = Encoding.UTF8;
+            LuaHiddenPopen.Install(lua);
             return lua;
         }
 

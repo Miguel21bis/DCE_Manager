@@ -206,5 +206,17 @@ namespace DCE_Manager
         public List<Map_GroundGroup> HiddenGroundGroups = new List<Map_GroundGroup>();
         public List<Map_Drawing> Radars = new List<Map_Drawing>();                 // zones radar des EWR au sol (cercles)
         public List<Map_Drawing> ShipRoutes = new List<Map_Drawing>();             // trajets prévus des navires (pointillés) ; Text = camp ("blue" / "red")
+        public List<Map_SarPilot> Pilots = new List<Map_SarPilot>();               // pilotes éjectés à récupérer : zone de recherche (jamais la vraie position)
+    }
+
+    // Un pilote éjecté à récupérer. X / Y = vraie position (ne JAMAIS la dessiner) ; la carte montre la zone (CX, CY, R) et l'icône (IX, IY)
+    internal class Map_SarPilot
+    {
+        public string Name = "", Label = "";
+        public bool Red;
+        public double X, Y;             // vraie position
+        public double CX, CY, R;        // zone de recherche : centre décalé, rayon en mètres
+        public double IX, IY;           // icône du pilote, au hasard dans la zone
+        public Map_Drawing Zone;        // cercle prêt à dessiner
     }
 }

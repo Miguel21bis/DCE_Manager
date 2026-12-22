@@ -21,14 +21,21 @@ namespace DCE_Manager.UserControls
 
         public DataGridView DataGridViewRed => dataGridViewRed;
 
+        // Choix Init / Active fait par l'utilisateur, campagne par campagne, pendant cette session seulement.
+        // true = Init, false = Active. Rien n'est écrit sur disque : à la fermeture de DCE_Manager, tout est oublié.
+        private readonly Dictionary<string, bool> _oobChoice = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
         public ucCampaign()
         {
             InitializeComponent();
 
             BuildWargameTab();
             BuildMapTab();
+            BuildTimeTab();
 
             CampaignTab.Selected += CampaignTab_Selected;
+
+            BuildExportTab();
 
             // CheckedChanged part sur les DEUX radios à chaque changement :
             // celui qui se décoche ET celui qui se coche. Sans le filtre ci-dessous,
@@ -48,15 +55,24 @@ namespace DCE_Manager.UserControls
 
                 Main_Form.Instance?.radioButton_OOB_ACTIVE_CheckedChanged(s, e);
             };
+
+            // Click ne part que sur une action de l'utilisateur (souris ou clavier), jamais sur un
+            // ".Checked = true" fait par le code. C'est ce qui permet de savoir que c'est bien lui qui a choisi.
+            radioButton_INIT_CAMP.Click += (s, e) => RememberOobChoice();
+            radioButton_ACTIVE_CAMP.Click += (s, e) => RememberOobChoice();
         }
 
         private void CampaignTab_Selected(object sender, TabControlEventArgs e)
         {
             Main_Form.Instance.CampaignGridLeft.UpdateCampaignButtonsVisibility();
 
-            // Init/Active, Save et Reset ne servent à rien dans les onglets Wargame et Map (ils ont leurs propres commandes)
-            bool ownCommands = CampaignTab.SelectedTab == tabPage_wargame || CampaignTab.SelectedTab == _mapTab;
+            // Init/Active, Save et Reset ne servent à rien dans les onglets Wargame, Map et Time jump (ils ont leurs propres commandes)
+            bool ownCommands = CampaignTab.SelectedTab == tabPage_wargame || CampaignTab.SelectedTab == _mapTab || CampaignTab.SelectedTab == _timeTab;
             panel_but_monitoring_campaign.Visible = !ownCommands;
+
+            // Les dates sont relues à chaque ouverture de l'onglet : elles changent après une mission ou un saut
+            if (CampaignTab.SelectedTab == _timeTab)
+                RefreshTimeTab();
         }
 
 
@@ -94,6 +110,37 @@ namespace DCE_Manager.UserControls
         public void SetOobActiveMode(bool active)
         {
             SetOobMode(!active);
+        }
+
+        // Mémorise le choix de l'utilisateur pour la campagne affichée (appelée seulement sur un vrai clic).
+        private void RememberOobChoice()
+        {
+            string name = ParamCampaignSelected.NameCampaign;
+
+            if (string.IsNullOrEmpty(name))
+                return;
+
+            _oobChoice[name] = radioButton_INIT_CAMP.Checked;
+        }
+
+        // Appelée quand on ouvre une campagne : remet le choix que l'utilisateur a fait pour elle pendant
+        // cette session ; sinon le défaut (0 mission jouée = Init, une ou plusieurs = Active).
+        // Les autres campagnes ne sont pas concernées : chacune a son propre choix.
+        public void ApplyOobMode(string campaignName, int nbMissions)
+        {
+            bool init;
+
+            if (string.IsNullOrEmpty(campaignName) || !_oobChoice.TryGetValue(campaignName, out init))
+                init = nbMissions <= 0;
+
+            SetOobMode(init);
+        }
+
+        // Les radios ne servent que dans les onglets OOB et Targets : ailleurs ils sont grisés, mais ils gardent leur valeur.
+        public void EnableOobRadios(bool enabled)
+        {
+            radioButton_INIT_CAMP.Enabled = enabled;
+            radioButton_ACTIVE_CAMP.Enabled = enabled;
         }
 
         public void EnableSaveButton(bool enabled)
@@ -232,11 +279,13 @@ namespace DCE_Manager.UserControls
 
         // Appelée à chaque changement de campagne affichée (campaignName vide = aucune campagne)
         // et quand le niveau d'utilisateur change.
-        // Rafraîchit l'onglet Wargame, puis l'onglet Map (qui doit rester le dernier).
+        // Rafraîchit l'onglet Wargame, puis l'onglet Map, puis l'onglet Time jump (dans cet ordre : Map puis Time jump restent les derniers).
         public void RefreshWargameTab(string campaignName)
         {
             RefreshWargameTabOnly(campaignName);
             RefreshMapTab(campaignName);
+            RefreshTimeTabVisibility(campaignName);
+            RefreshExportTab(campaignName);
         }
 
         private void RefreshWargameTabOnly(string campaignName)
@@ -366,7 +415,7 @@ namespace DCE_Manager.UserControls
 
         // =====================================================================
         //  ONGLET MAPS
-        //  - toujours le dernier onglet, visible dès qu'une campagne est affichée
+        //  - visible dès qu'une campagne est affichée ; toujours juste avant l'onglet Time jump (qui est le dernier)
         //  - quatre boutons : Wargame (éditeur, campaign maker), Map (bases + squadrons), Mission (mission en cours),
         //    Debriefing (carte des événements d'une mission passée : on choisit la mission dans une liste)
         // =====================================================================
@@ -386,16 +435,15 @@ namespace DCE_Manager.UserControls
             _mapWargameButton.Click += (s, e) => { _wgCampaign = _mapCampaign; EditWargame(); };
             _mapWargameHelp = MakeMapHelp(8, "Opens the wargame editor: zones, forces, axes, combat preview. (Campaign maker only.)");
 
-            var mapButton = new Button { Text = "Map...", Left = 8, Top = 98, Width = 150, Height = 30 };
+            var mapButton = new Button { Text = "MAP Campaign", Left = 8, Top = 98, Width = 180, Height = 30 };
             mapButton.Click += (s, e) => OpenMap(false);
 
-            var missionButton = new Button { Text = "Mission...", Left = 8, Top = 188, Width = 150, Height = 30 };
+            var missionButton = new Button { Text = "MAP Mission Briefing", Left = 8, Top = 188, Width = 180, Height = 30 };
             missionButton.Click += (s, e) => OpenMap(true);
 
-            _mapDebriefButton = new Button { Text = "Debriefing...", Left = 8, Top = 278, Width = 150, Height = 30 };
+            _mapDebriefButton = new Button { Text = "MAP Debriefing", Left = 8, Top = 278, Width = 180, Height = 30 };
             _mapDebriefButton.Click += (s, e) => ShowDebriefMenu();
-            _mapTip.SetToolTip(_mapDebriefButton, "DEBRIEFING MAP\nShows the events of a past mission (kills, ejections, bomb impacts) on the map.\nYou choose the mission in a list: one file is kept for each debriefing.");
-
+            _mapTip.SetToolTip(_mapDebriefButton, "MAP DEBRIEFING\nShows the events of a past mission (kills, ejections, bomb impacts) on the map.\nYou choose the mission in a list: one file is kept for each debriefing.");
             _mapTab.Controls.Add(_mapWargameButton);
             _mapTab.Controls.Add(_mapWargameHelp);
             _mapTab.Controls.Add(mapButton);
@@ -438,12 +486,17 @@ namespace DCE_Manager.UserControls
             {
                 CampaignTab.TabPages.Add(_mapTab);
             }
-            else if (CampaignTab.TabPages.IndexOf(_mapTab) != CampaignTab.TabPages.Count - 1
-                  && CampaignTab.SelectedTab != _mapTab)
+            else
             {
-                // Remis en dernière position (l'onglet Wargame peut être apparu après lui)
-                CampaignTab.TabPages.Remove(_mapTab);
-                CampaignTab.TabPages.Add(_mapTab);
+                // Bonne place de Maps : dernière, ou avant-dernière quand l'onglet Time jump est là (lui reste le dernier)
+                int mapPlace = CampaignTab.TabPages.Count - (CampaignTab.TabPages.Contains(_timeTab) ? 2 : 1);
+
+                if (CampaignTab.TabPages.IndexOf(_mapTab) != mapPlace && CampaignTab.SelectedTab != _mapTab)
+                {
+                    // Remis en place (l'onglet Wargame peut être apparu après lui)
+                    CampaignTab.TabPages.Remove(_mapTab);
+                    CampaignTab.TabPages.Add(_mapTab);
+                }
             }
         }
 
@@ -466,27 +519,35 @@ namespace DCE_Manager.UserControls
             }
         }
 
-        // ---- Debriefing : les fichiers "Debriefing\DebriefEvents <n>.lua" de la campagne (un par mission, écrits par DEBRIEF_ExportMap.lua) ----
+        // ---- Debriefing : les fichiers "DebriefEvents <n>.lua" de la campagne (un par mission, écrits par DEBRIEF_ExportMap.lua) ----
+        // Rangement actuel : Debriefing\Mission_NN\DebriefEvents <n>.lua. Ancien rangement (à plat) : Debriefing\DebriefEvents <n>.lua, gardé en repli.
 
         private static readonly Regex RxDebriefFile = new Regex(@"^DebriefEvents (\d+)\.lua$", RegexOptions.IgnoreCase);
+
+        // Seuls les dossiers Mission_NN sont parcourus : les autres sous-dossiers (mission_02_a_prepa, ...) sont manuels et ignorés
+        private static readonly Regex RxMissionFolder = new Regex(@"^Mission_\d+$", RegexOptions.IgnoreCase);
 
         // Renvoie (numéro de mission, chemin complet), la mission la plus récente en premier
         private static List<KeyValuePair<int, string>> ListDebriefFiles(string campaignName)
         {
-            var result = new List<KeyValuePair<int, string>>();
+            var byNumber = new Dictionary<int, string>();
 
             try
             {
                 string dir = Path.Combine(WargameZoneRepository.GetCampaignFolder(campaignName), "Debriefing");
-                if (!Directory.Exists(dir))
-                    return result;
-
-                foreach (string path in Directory.GetFiles(dir, "DebriefEvents *.lua"))
+                if (Directory.Exists(dir))
                 {
-                    Match m = RxDebriefFile.Match(Path.GetFileName(path));
-                    int n;
-                    if (m.Success && int.TryParse(m.Groups[1].Value, out n))
-                        result.Add(new KeyValuePair<int, string>(n, path));
+                    // 1. Rangement actuel : un dossier Mission_NN par mission
+                    foreach (string sub in Directory.GetDirectories(dir))
+                    {
+                        if (!RxMissionFolder.IsMatch(Path.GetFileName(sub)))
+                            continue;
+
+                        AddDebriefFiles(sub, byNumber);
+                    }
+
+                    // 2. Repli : ancien rangement à plat (une mission déjà trouvée dans un dossier n'est pas remplacée)
+                    AddDebriefFiles(dir, byNumber);
                 }
             }
             catch (Exception ex)
@@ -494,8 +555,21 @@ namespace DCE_Manager.UserControls
                 FormUtils.LogRegister("ListDebriefFiles('" + campaignName + "') a échoué : " + ex.Message);
             }
 
+            var result = new List<KeyValuePair<int, string>>(byNumber);
             result.Sort((a, b) => b.Key.CompareTo(a.Key));
             return result;
+        }
+
+        // Ajoute les "DebriefEvents <n>.lua" de CE dossier (sans descendre plus bas), sauf les numéros déjà connus
+        private static void AddDebriefFiles(string folder, Dictionary<int, string> byNumber)
+        {
+            foreach (string path in Directory.GetFiles(folder, "DebriefEvents *.lua"))
+            {
+                Match m = RxDebriefFile.Match(Path.GetFileName(path));
+                int n;
+                if (m.Success && int.TryParse(m.Groups[1].Value, out n) && !byNumber.ContainsKey(n))
+                    byNumber[n] = path;
+            }
         }
 
         // Bouton "Debriefing..." : petit menu sous le bouton, une ligne par mission trouvée
@@ -541,6 +615,182 @@ namespace DCE_Manager.UserControls
                 FormUtils.LogRegister("OpenDebrief('" + eventsFile + "') a échoué : " + ex);
                 MessageBox.Show("The debriefing map could not be opened: " + ex.Message, "Debriefing");
             }
+        }
+        // =====================================================================
+        //  ONGLET TIME JUMP
+        //  - toujours le dernier onglet, juste après Maps (voir RefreshMapTab)
+        //  - visible pour tous dès qu'une campagne est affichée :
+        //      joueur : date actuelle + choix libre d'une date
+        //      campaign maker : en plus, les dates attendues par les triggers (Return.DatePassed), chacune avec son bouton ⏭
+        //  - un saut = case "Apply this date to next mission" de la Config (Init\conf_mod.lua) + SkipMission (voir DoTimeJump)
+        //  - les dates sont relues à chaque ouverture de l'onglet (voir CampaignTab_Selected)
+        // =====================================================================
+
+        private TabPage _timeTab;
+        private TimeJump_View _timeView;
+        private string _timeCampaign = "";
+
+        private void BuildTimeTab()
+        {
+            _timeTab = new TabPage("Time jump")
+            {
+                BackColor = SystemColors.Control,
+                UseVisualStyleBackColor = false,
+                ToolTipText = "Move the campaign forward in time: choose a date, then make the next mission."
+            };
+
+            _timeView = new TimeJump_View { Dock = DockStyle.Fill };
+            _timeView.JumpRequested += date => DoTimeJump(date);
+            _timeTab.Controls.Add(_timeView);
+
+            CampaignTab.ShowToolTips = true;
+        }
+
+        // Appelée par RefreshWargameTab, APRES l'onglet Map : affiche ou cache l'onglet, et le garde en dernière position
+        private void RefreshTimeTabVisibility(string campaignName)
+        {
+            _timeCampaign = campaignName ?? "";
+
+            if (string.IsNullOrEmpty(_timeCampaign))
+            {
+                CampaignTab.TabPages.Remove(_timeTab);
+                return;
+            }
+
+            if (!CampaignTab.TabPages.Contains(_timeTab))
+            {
+                CampaignTab.TabPages.Add(_timeTab);
+            }
+            else if (CampaignTab.TabPages.IndexOf(_timeTab) != CampaignTab.TabPages.Count - 1 && CampaignTab.SelectedTab != _timeTab)
+            {
+                CampaignTab.TabPages.Remove(_timeTab);
+                CampaignTab.TabPages.Add(_timeTab);
+            }
+
+            // Une autre campagne vient d'être choisie (ou le niveau a changé) alors que l'onglet est ouvert : on le remet à jour
+            if (CampaignTab.SelectedTab == _timeTab)
+                RefreshTimeTab();
+        }
+
+        private void RefreshTimeTab()
+        {
+            if (string.IsNullOrEmpty(_timeCampaign))
+                return;
+
+            // Les dates des triggers (et leurs noms) sont montrées à tout le monde pour l'instant
+            bool maker = true;
+
+            try
+            {
+                DateTime current;
+                bool hasCurrent = TimeJump_Data.ReadCurrentDate(_timeCampaign, out current);
+
+                string error = null;
+                List<TimeJump_Milestone> items = maker
+                    ? TimeJump_Data.ReadMilestones(_timeCampaign, out error)
+                    : new List<TimeJump_Milestone>();
+
+                _timeView.SetData(hasCurrent, current, maker, items, error);
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("RefreshTimeTab('" + _timeCampaign + "') a échoué : " + ex);
+                _timeView.SetData(false, DateTime.MinValue, maker, new List<TimeJump_Milestone>(), ex.Message);
+            }
+        }
+
+        // Le saut : avertissement -> sauvegarde de Active -> date dans Init\conf_mod.lua (setDateInNextMission = true)
+        // -> même chemin que le ⏭ de la grille (pertes wargame, nouvelles formations, SkipMission.bat dans la fenêtre ScriptsMod)
+        // -> setDateInNextMission remis à false (BAT_SkipMission ne le fait qu'en mémoire), que la mission ait été générée ou non.
+        private async void DoTimeJump(DateTime target)
+        {
+            string name = _timeCampaign;
+
+            if (string.IsNullOrEmpty(name))
+                return;
+
+            DateTime current;
+            if (!TimeJump_Data.ReadCurrentDate(name, out current))
+            {
+                MessageBox.Show("The campaign date could not be read, so no jump is possible.", "Time jump", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (target.Date <= current.Date)
+            {
+                MessageBox.Show("Choose a date after " + current.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture) + ".\r\n\r\nYou cannot go back in time.",
+                    "Time jump", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            string folder = Path.Combine(ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\", name);
+
+            if (!File.Exists(Path.Combine(folder, "SkipMission.bat")))
+            {
+                MessageBox.Show("SkipMission.bat was not found in the campaign folder:\r\n" + folder, "Time jump", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            int days = (target.Date - current.Date).Days;
+            string from = current.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            string to = target.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+
+            DialogResult answer = MessageBox.Show(
+                "Jump from " + from + " to " + to + " (" + days + (days == 1 ? " day" : " days") + " later)?\r\n\r\n"
+                + "The campaign date changes, then the next mission is made (like Skip mission).\r\n"
+                + "The triggers are checked with the new date. The time of day does not change.\r\n\r\n"
+                + "You cannot go back: all dates before " + to + " will be closed.\r\n"
+                + "A copy of the Active folder is saved first, in Active_Backups.\r\n\r\n"
+                + "Close DCS before you continue.",
+                "Time jump - " + name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+
+            if (answer != DialogResult.Yes)
+                return;
+
+            // 1. Sauvegarde : si elle échoue, on ne touche à rien
+            try
+            {
+                string backup = WargamePreviewExport.BackupActive(name, "TimeJump_" + target.ToString("yyyyMMdd"));
+                FormUtils.LogRegister("TimeJump | '" + name + "' Active backup : " + backup);
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("TimeJump | '" + name + "' backup failed : " + ex);
+                MessageBox.Show("The Active folder could not be saved, so nothing was changed:\r\n" + ex.Message, "Time jump", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            // 2. La date dans Init\conf_mod.lua (même chose que la case "Apply this date to next mission" de la Config)
+            string report = WargamePreviewExport.WriteConfModDate(folder, target);
+            FormUtils.LogRegister("TimeJump | '" + name + "' " + current.ToString("yyyy-MM-dd") + " -> " + target.ToString("yyyy-MM-dd") + " : " + report);
+
+            if (report.IndexOf("set to", StringComparison.Ordinal) < 0)
+            {
+                MessageBox.Show("The new date could not be written in Init\\conf_mod.lua, so no jump was made:\r\n" + report, "Time jump", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            // 3. Même chemin que le ⏭ de la grille des campagnes
+            try
+            {
+                WargameEngineLosses.ProcessBeforeMission(name);
+                Saver_TargetList_Wargame.WriteNewActiveFormations(name);
+                await Main_Form.Instance.CampaignGridLeft.RunScriptsModInteractiveAsync(name, folder, "SkipMission.bat");
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("TimeJump | '" + name + "' SkipMission failed : " + ex);
+                MessageBox.Show("The mission could not be made: " + ex.Message, "Time jump", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                // 4. Toujours : la case est décochée, sinon le Skip suivant reviendrait à cette date
+                TimeJump_Data.ClearDateFlag(folder);
+            }
+
+            // La grille a été rechargée par RunScriptsModInteractiveAsync ; on relit la date (si la campagne affichée est toujours la même)
+            if (name == _timeCampaign)
+                RefreshTimeTab();
         }
     }
 }

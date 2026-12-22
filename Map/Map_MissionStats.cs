@@ -190,8 +190,7 @@ namespace DCE_Manager
         // true / false = valeur écrite ; null = pas de camp_status.lua ou pas de clé "debug" (alors considéré comme faux)
         // Noms des variables de campL lues par DCE_InGame (à adapter ici si les noms réels sont différents)
         public const string KeyDebug = "debug";
-        public const string KeyTracePlayers = "debugTracePlayers";
-        public const string KeyTraceAI = "debugTraceAI";
+        public const string KeyFlightTrack = "flightTrack";
 
         public static bool? ReadCampDebug(string miz, out bool hasFile) { return ReadCampBool(miz, KeyDebug, out hasFile); }
         public static bool WriteCampDebug(string miz, bool on) { return WriteCampBool(miz, KeyDebug, on); }

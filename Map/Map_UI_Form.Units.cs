@@ -155,7 +155,7 @@ namespace DCE_Manager
             var title = new Label { Text = "Aircraft of this flight", Font = FTitle9, Dock = DockStyle.Fill, TextAlign = ContentAlignment.BottomLeft, Height = 22 };
             _unitsPanel.Controls.Add(title, 0, line);
             _unitsPanel.SetColumnSpan(title, 4);
-            var xGroup = MakeCross("Delete / disable the whole flight (same as the Delete... button)", pencil && !f.IsPlayer);
+            var xGroup = MakeCross("Delete / disable the whole flight (same as the Delete... button). Ctrl+Z brings it back.", pencil && !f.IsPlayer);
             xGroup.Click += (s, e) => RemoveShownFlight();
             _unitsPanel.Controls.Add(xGroup, 4, line);
             line++;
@@ -643,27 +643,36 @@ namespace DCE_Manager
             RowsCountChanged(f, rows);
         }
 
-        // Bouton "Delete..." : choix (ce vol / tout le package / désactiver), puis mise en attente jusqu'à Save modification.
-        // Si le vol est déjà en attente, le bouton ("Undo") annule le lot entier.
+        // ------------------------------------------------------------------
+        //  Supprimer / désactiver un vol (bouton "Delete..." ou croix du cadre des avions)
+        //  Après le OK : un vol supprimé disparaît TOUT DE SUITE de la liste, de la carte et des radars ; un vol désactivé reste, en gris,
+        //  avec "DISABLED (not saved)". Rien n'est écrit dans le .miz avant "Save modification".
+        //  Ctrl+Z (hors case de texte) défait les 5 derniers lots, du plus récent au plus ancien. Le bouton retour (tout annuler) les défait tous.
+        // ------------------------------------------------------------------
+
+        private const int MaxRemoveUndo = 5;
+
+        // Un élément par lot (un vol, ou tout un package) : nom du vol -> ce qu'il avait AVANT ce lot ("" = rien en attente)
+        private readonly List<Dictionary<string, string>> _removeUndo = new List<Dictionary<string, string>>();
+
+        private bool IsPendingDelete(string name)
+        {
+            string tag;
+            return _pendingRemove.TryGetValue(name, out tag) && tag.StartsWith("delete", StringComparison.Ordinal);
+        }
+
         private void RemoveShownFlight()
         {
             Map_Flight f = _shownFlight;
             if (f == null || _missionFile == "") return;
 
-            string tag;
-            if (_pendingRemove.TryGetValue(f.Name, out tag))
-            {
-                foreach (string k in _pendingRemove.Where(kv => kv.Value == tag).Select(kv => kv.Key).ToList()) _pendingRemove.Remove(k);
-                _lblStatus.Text = "Removal cancelled for " + f.Title + ".";
-                UpdateFlightTools();
-                UpdateSaveWpt();
-                return;
-            }
-
             Cursor = Cursors.WaitCursor;
             List<string> pack;
             try { pack = Map_Drawings.FlightsOfPackage(_missionFile, f.Name); }
             finally { Cursor = Cursors.Default; }
+
+            // Les vols du package déjà supprimés (en attente) ne sont pas repris : un même vol ne doit pas être dans deux lots
+            pack = pack.Where(n => n == f.Name || !IsPendingDelete(n)).ToList();
 
             string mode;
             List<string> names;
@@ -671,10 +680,95 @@ namespace DCE_Manager
 
             _removeBatch++;
             string key = mode + "#" + _removeBatch;
-            foreach (string n in names) _pendingRemove[n] = key;
-            _lblStatus.Text = (mode == "disable" ? "Disable: " : "Delete: ") + names.Count + " flight" + (names.Count > 1 ? "s" : "") + " waiting. Press Save modification to write it in the mission (the back arrow cancels).";
+            var before = new Dictionary<string, string>();
+            foreach (string n in names)
+            {
+                string old;
+                before[n] = _pendingRemove.TryGetValue(n, out old) ? old : "";
+                _pendingRemove[n] = key;
+            }
+            _removeUndo.Add(before);
+            if (_removeUndo.Count > MaxRemoveUndo) _removeUndo.RemoveAt(0);         // le plus ancien reste en attente, mais Ctrl+Z ne le ramène plus
+
+            RefreshAfterRemove();
+            _lblStatus.Text = (mode == "disable" ? "Disabled: " : "Deleted: ") + names.Count + " flight" + (names.Count > 1 ? "s" : "") + " (not written yet). Press Save modification to write it in the mission. Ctrl+Z brings it back.";
+        }
+
+        // Liste, tracés, radars, fiche : refaits sans relire le fichier (les vols supprimés en attente ne sont plus dans VisibleFlights)
+        private void RefreshAfterRemove()
+        {
+            if (_missionData == null || _view == null) return;
+
+            _view.SetDrawings("plans", Map_Flights.BuildPlans(VisibleFlights()));
+            _view.SetDrawingsVisible("plans", _chkPlans.Checked);
+            RefreshRadars();
+
+            if (_flightList != null)
+            {
+                RebuildFilterChoices();
+                RefillFlightItems();                // les vols choisis encore là restent choisis
+                List<Map_Flight> sel = _flightList.SelectedItems.Cast<Map_Flight>().ToList();
+                _view.SetSelectedFlights(sel.Select(x => x.Name));
+                _view.SetSelectedWaypoint("", -1);
+                Map_Flight keep = _shownFlight != null && sel.Contains(_shownFlight) ? _shownFlight : (sel.Count > 0 ? sel[sel.Count - 1] : null);
+                ShowFlight(keep, Math.Max(1, sel.Count));
+            }
             UpdateFlightTools();
             UpdateSaveWpt();
+        }
+
+        // Ctrl+Z : le dernier lot revient comme avant (vols de nouveau affichés et choisis). false = rien à défaire.
+        private bool UndoRemove()
+        {
+            if (_removeUndo.Count == 0 || _missionData == null) return false;
+
+            Dictionary<string, string> before = _removeUndo[_removeUndo.Count - 1];
+            _removeUndo.RemoveAt(_removeUndo.Count - 1);
+            foreach (KeyValuePair<string, string> kv in before)
+            {
+                if (kv.Value == "") _pendingRemove.Remove(kv.Key);
+                else _pendingRemove[kv.Key] = kv.Value;
+            }
+
+            RefreshAfterRemove();
+
+            // Les vols revenus sont choisis (liste + carte + fiche)
+            List<Map_Flight> back = VisibleFlights().Where(q => before.ContainsKey(q.Name)).ToList();
+            if (back.Count > 0 && _flightList != null)
+            {
+                SelectInList(back);
+                _view.SetSelectedFlights(back.Select(x => x.Name));
+                ShowFlight(back[back.Count - 1], back.Count);
+            }
+
+            _lblStatus.Text = "Undo: " + before.Count + " flight" + (before.Count > 1 ? "s are" : " is") + " back as before."
+                + (_removeUndo.Count > 0 ? " Ctrl+Z again: " + _removeUndo.Count + " more step" + (_removeUndo.Count > 1 ? "s" : "") + "." : "");
+            return true;
+        }
+
+        // Appelé par ProcessCmdKey (Map_UI_Form.Draw.cs). Dans une case de texte modifiable, Ctrl+Z garde son rôle normal (annuler la frappe).
+        private bool CtrlZUndoRemove(Keys keyData)
+        {
+            if (keyData != (Keys.Control | Keys.Z) || !_missionMode || _removeUndo.Count == 0) return false;
+
+            Control ac = ActiveControl;
+            while (ac is ContainerControl && ((ContainerControl)ac).ActiveControl != null) ac = ((ContainerControl)ac).ActiveControl;
+            if (ac is TextBoxBase && !((TextBoxBase)ac).ReadOnly) return false;
+            if (ac is ComboBox || ac is UpDownBase) return false;
+
+            return UndoRemove();
+        }
+
+        // Bouton retour (tout annuler) : plus rien en attente, l'historique Ctrl+Z est vidé, la liste est refaite
+        private void ClearPendingRemove()
+        {
+            _pendingRemove.Clear();
+            _removeUndo.Clear();
+            if (_flightList != null && _missionData != null)
+            {
+                RebuildFilterChoices();
+                RefillFlightItems();
+            }
         }
 
         private bool AskRemove(Map_Flight f, List<string> pack, out string mode, out List<string> names)
@@ -700,7 +794,7 @@ namespace DCE_Manager
                 var info = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Location = new Point(14, 104), Size = new Size(532, 140), Font = new Font("Segoe UI", 9f) };
                 var ok = new Button { Text = "OK", Location = new Point(376, 258), Size = new Size(80, 30), DialogResult = DialogResult.OK };
                 var cancel = new Button { Text = "Cancel", Location = new Point(466, 258), Size = new Size(80, 30), DialogResult = DialogResult.Cancel };
-                var note = new Label { Text = "Nothing is written until you press Save modification.", Location = new Point(14, 264), Size = new Size(350, 20), ForeColor = Color.DimGray };
+                var note = new Label { Text = "Written only with Save modification. Ctrl+Z = undo.", Location = new Point(14, 264), Size = new Size(356, 20), ForeColor = Color.DimGray };
 
                 Action refresh = () =>
                 {

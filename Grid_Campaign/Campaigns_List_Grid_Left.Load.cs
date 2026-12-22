@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -206,6 +206,8 @@ namespace DCE_Manager
 
 
                             string type = "default";
+                            string country = "";                              // pays du squad joueur (choix du planescreen)
+                            List<string> oobCountries = new List<string>();   // tous les pays de l'oob_air (voir FindPlaneScreen)
 
                             if (!string.IsNullOrEmpty(oobAirContent))
                             {
@@ -214,6 +216,15 @@ namespace DCE_Manager
                                 // Supprime les commentaires Lua
                                 content = Regex.Replace(content, @"--\[\[.*?\]\]", "", RegexOptions.Singleline);
                                 content = Regex.Replace(content, @"--.*?$", "", RegexOptions.Multiline);
+
+                                // Tous les pays cités dans l'oob_air, les deux camps
+                                foreach (Match countryAll in Regex.Matches(
+                                    content,
+                                    @"(?<!\w)(?:\[\s*""country""\s*\]|country)\s*=\s*""([^""]+)""",
+                                    RegexOptions.IgnoreCase))
+                                {
+                                    oobCountries.Add(countryAll.Groups[1].Value);
+                                }
 
                                 // Trouve player = true ou ["player"] = true
                                 Match playerMatch = Regex.Match(
@@ -278,50 +289,26 @@ namespace DCE_Manager
 
                                             if (typeMatch.Success)
                                                 type = typeMatch.Groups[1].Value;
+
+                                            Match countryMatch = Regex.Match(
+                                                block,
+                                                @"(?<!\w)(?:\[\s*""country""\s*\]|country)\s*=\s*""([^""]+)""",
+                                                RegexOptions.IgnoreCase);
+
+                                            if (countryMatch.Success)
+                                                country = countryMatch.Groups[1].Value;
                                         }
                                     }
                                 }
                             }
 
 
-                            //check si plusieurs images par type d'avion existe dans le dossier image
-                            string filePNGbyePlane = (ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + NameCamp + @"\Images\planescreen_" + type + ".png");
+                            // Planescreen du squad joueur (type + pays, voir FindPlaneScreen),
+                            // recopié sur l'image principale de la campagne.
+                            string filePNGbyePlane = FindPlaneScreen(NameCamp, type, country, oobCountries);
                             string filePNG = (ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + NameCamp + ".png");
-                            string fileBMP = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + NameCamp + ".bmp";
 
-                            // Copie l'image spécifique à l'avion vers l'image principale de la campagne.
-                            // Pourquoi : File.Copy utilise l'API native Windows et consomme moins de CPU que CopyTo.
-                            if (File.Exists(filePNGbyePlane))
-                            {
-                                bool needsCopy = true;
-                                try
-                                {
-                                    if (File.Exists(filePNG))
-                                    {
-                                        var srcInfo = new FileInfo(filePNGbyePlane);
-                                        var dstInfo = new FileInfo(filePNG);
-                                        needsCopy = srcInfo.Length != dstInfo.Length || srcInfo.LastWriteTimeUtc != dstInfo.LastWriteTimeUtc;
-                                    }
-                                }
-                                catch { /* en cas de doute, on recopie */ }
-
-                                if (needsCopy)
-                                {
-                                    try
-                                    {
-                                        File.Copy(filePNGbyePlane, filePNG, true);
-                                    }
-                                    catch (IOException)
-                                    {
-                                        // ignore si en cours d'utilisation
-                                    }
-                                }
-
-                                if (File.Exists(fileBMP))
-                                {
-                                    File.Delete(fileBMP);
-                                }
-                            }
+                            ApplyPlaneScreen(NameCamp, filePNGbyePlane, false);
 
 
                             // Image (avec cache)
@@ -516,6 +503,148 @@ namespace DCE_Manager
 
             return Task.CompletedTask;
 
+        }
+
+        // ----- Planescreen (image de l'avion joueur) -----
+
+        // Noms de pays DCS. Sert seulement à reconnaître un fichier planescreen_<type>_<pays>.png,
+        // pour ne pas le confondre avec un autre type d'avion (ex. planescreen_A-10C_2.png pour le type A-10C).
+        // Les pays trouvés dans l'oob_air de la campagne s'ajoutent à cette liste.
+        private static readonly string[] KnownCountries =
+        {
+            "USA", "Russia", "Ukraine", "UK", "France", "Germany", "Italy", "Spain", "Canada", "Australia",
+            "The Netherlands", "Netherlands", "Belgium", "Norway", "Denmark", "Sweden", "Finland", "Switzerland", "Austria", "Portugal",
+            "Poland", "Czech Republic", "Slovakia", "Hungary", "Romania", "Bulgaria", "Greece", "Turkey", "Cyprus", "Croatia",
+            "Serbia", "Slovenia", "Yugoslavia", "Belarus", "Georgia", "Abkhazia", "South Ossetia", "Armenia", "Azerbaijan", "Kazakhstan",
+            "Israel", "Iran", "Iraq", "Syria", "Lebanon", "Jordan", "Egypt", "Libya", "Tunisia", "Algeria",
+            "Morocco", "Sudan", "Ethiopia", "South Africa", "Nigeria", "Ghana", "Saudi Arabia", "United Arab Emirates", "Qatar", "Oman",
+            "Bahrain", "Kuwait", "Yemen", "Afghanistan", "Pakistan", "India", "China", "Japan", "North Korea", "South Korea",
+            "Vietnam", "Thailand", "Malaysia", "Indonesia", "Philippines", "Brazil", "Argentina", "Chile", "Venezuela", "Mexico",
+            "Cuba", "Honduras", "Peru", "Ecuador", "Bolivia", "USSR", "GDR", "Third Reich", "Italian Social Republic", "Insurgents",
+            "USAF Aggressors", "Combined Joint Task Forces Blue", "Combined Joint Task Forces Red", "United Nations Peacekeepers"
+        };
+
+        // Dernier planescreen recopié, par campagne, pendant la session.
+        // Pourquoi : deux planescreen peuvent avoir la même taille et la même date (ex. F-4E-45MC_Iran / _USA),
+        // le test taille + date ne verrait alors pas le changement de squad joueur.
+        private static readonly Dictionary<string, string> _lastPlaneScreen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // Choisit le planescreen du squad joueur dans le dossier Images de la campagne :
+        //   1) planescreen_<type>_<pays>.png (le pays tel quel, ou avec ses espaces remplacés par _)
+        //   2) sinon, s'il existe un planescreen_<type>_<autre pays>.png : rien (ce serait l'avion d'un autre pays)
+        //   3) sinon planescreen_<type>.png
+        // Renvoie le chemin complet, ou null si rien ne convient.
+        public static string FindPlaneScreen(string nameCamp, string type, string country, IEnumerable<string> oobCountries)
+        {
+            if (string.IsNullOrWhiteSpace(type) || type == "default" || type.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                return null;
+
+            string folder = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + nameCamp + @"\Images";
+
+            if (!Directory.Exists(folder))
+                return null;
+
+            string prefix = "planescreen_" + type;
+
+            // 1) le fichier du pays du squad joueur
+            if (!string.IsNullOrWhiteSpace(country))
+            {
+                string path = Path.Combine(folder, prefix + "_" + country.Trim() + ".png");
+                if (File.Exists(path))
+                    return path;
+
+                path = Path.Combine(folder, prefix + "_" + country.Trim().Replace(' ', '_') + ".png");
+                if (File.Exists(path))
+                    return path;
+            }
+
+            // 2) un fichier existe pour un autre pays : pas d'image
+            var countries = new HashSet<string>(KnownCountries, StringComparer.OrdinalIgnoreCase);
+
+            if (oobCountries != null)
+            {
+                foreach (string c in oobCountries)
+                {
+                    if (!string.IsNullOrWhiteSpace(c))
+                        countries.Add(c.Trim());
+                }
+            }
+
+            try
+            {
+                foreach (string file in Directory.GetFiles(folder, prefix + "_*.png"))
+                {
+                    string suffix = Path.GetFileNameWithoutExtension(file).Substring(prefix.Length + 1);
+
+                    if (countries.Contains(suffix) || countries.Contains(suffix.Replace('_', ' ')))
+                        return null;
+                }
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("FindPlaneScreen | lecture du dossier Images impossible (" + nameCamp + ") : " + ex.Message);
+            }
+
+            // 3) pas de fichier par pays : le fichier du type seul
+            string plain = Path.Combine(folder, prefix + ".png");
+            return File.Exists(plain) ? plain : null;
+        }
+
+        // Recopie le planescreen choisi sur l'image principale de la campagne (<campagne>.png),
+        // supprime l'ancien .bmp et oublie l'image en cache si elle a changé.
+        // force = true : recopie sans regarder taille et date (ex. après un Save de l'oob).
+        // Pourquoi File.Copy : il utilise l'API native Windows et consomme moins de CPU que CopyTo.
+        public void ApplyPlaneScreen(string nameCamp, string screenPath, bool force)
+        {
+            if (string.IsNullOrEmpty(screenPath) || !File.Exists(screenPath))
+                return;
+
+            string filePNG = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + nameCamp + ".png";
+            string fileBMP = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + nameCamp + ".bmp";
+
+            // Autre fichier que la dernière fois (changement de squad joueur) : on recopie
+            string last;
+            if (_lastPlaneScreen.TryGetValue(nameCamp, out last) && !string.Equals(last, screenPath, StringComparison.OrdinalIgnoreCase))
+                force = true;
+
+            bool needsCopy = true;
+
+            if (!force)
+            {
+                try
+                {
+                    if (File.Exists(filePNG))
+                    {
+                        var srcInfo = new FileInfo(screenPath);
+                        var dstInfo = new FileInfo(filePNG);
+                        needsCopy = srcInfo.Length != dstInfo.Length || srcInfo.LastWriteTimeUtc != dstInfo.LastWriteTimeUtc;
+                    }
+                }
+                catch { /* en cas de doute, on recopie */ }
+            }
+
+            if (needsCopy)
+            {
+                try
+                {
+                    File.Copy(screenPath, filePNG, true);
+
+                    // L'image en cache est l'ancienne : on l'oublie (pas de Dispose, elle peut encore être affichée dans la grid)
+                    campaignImageCache.Remove(filePNG);
+                }
+                catch (IOException)
+                {
+                    // ignore si en cours d'utilisation
+                }
+            }
+
+            _lastPlaneScreen[nameCamp] = screenPath;
+
+            if (File.Exists(fileBMP))
+            {
+                try { File.Delete(fileBMP); }
+                catch (IOException) { /* ignore si en cours d'utilisation */ }
+            }
         }
 
         // Sélectionne une ligne et essaie de la centrer dans la vue visible.

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -115,6 +115,7 @@ namespace DCE_Manager
                         if (wp.Dirty.Contains("speed")) setNum(p, "speed", wp.Speed);
                         else if (wi + 1 < fl.LegSpeed.Length && fl.LegSpeed[wi + 1] > 1 && wp.OrigSpeed >= 10) setNum(p, "speed", fl.LegSpeed[wi + 1]);
                         if (wp.Dirty.Contains("alt")) setNum(p, "alt", wp.Alt);
+                        if (wp.Dirty.Contains("name")) setRaw(p, "name", LuaText(wp.Name));      // nom changé dans la fiche (ajouté au point s'il n'en avait pas)
                         if (wp.Dirty.Contains("speed_locked")) setRaw(p, "speed_locked", wp.SpeedLocked ? "true" : "false");
                         if (wp.Dirty.Contains("ETA_locked")) setRaw(p, "ETA_locked", wp.EtaLocked ? "true" : "false");
                         nbWp++;
@@ -231,6 +232,49 @@ namespace DCE_Manager
                 FormUtils.LogRegister("Map_Drawings | save waypoints : " + ex);
                 message = "Could not write the mission file: " + ex.Message;
                 return false;
+            }
+        }
+
+        // Le fichier mission peut-il être réécrit ? Faux (= occupé) si un autre programme l'a ouvert (éditeur de mission DCS, DCS qui joue
+        // la mission, outil d'archive...) ou s'il est en lecture seule : l'écriture échouerait. Ouverture en lecture / écriture SANS partage :
+        // c'est ce que fait la sauvegarde (copie puis remplacement du fichier). Quelques essais : une lecture en cours de la carte
+        // elle-même (statistiques, ciel...) ne dure que quelques instants.
+        internal static bool MissionFileBusy(string file, out string reason)
+        {
+            reason = "";
+            try
+            {
+                if (string.IsNullOrEmpty(file) || !File.Exists(file)) return false;      // introuvable : les autres messages s'en chargent
+                if ((File.GetAttributes(file) & FileAttributes.ReadOnly) != 0)
+                {
+                    reason = "The mission file is read-only.";
+                    return true;
+                }
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    try
+                    {
+                        using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+                        return false;
+                    }
+                    catch (IOException)
+                    {
+                        if (attempt == 3) break;
+                        Thread.Sleep(150);
+                    }
+                }
+                reason = "The mission file is open or locked by another program (DCS mission editor, DCS running the mission, an archive tool...).";
+                return true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                reason = "The mission file can not be written (no permission).";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("Map_Drawings | MissionFileBusy : " + ex.Message);
+                return false;           // on ne sait pas : on laisse la sauvegarde essayer
             }
         }
 
@@ -385,6 +429,7 @@ namespace DCE_Manager
             sb.Append(i2).Append("}, -- end of [\"params\"]").Append(nl);
             sb.Append(i1).Append("}, -- end of [\"task\"]").Append(nl);
             sb.Append(i1).Append("[\"type\"] = \"Turning Point\",").Append(nl);
+            if (!string.IsNullOrEmpty(w.Name)) sb.Append(i1).Append("[\"name\"] = ").Append(LuaText(w.Name)).Append(",").Append(nl);      // nom donné dans la fiche
             sb.Append(i1).Append("[\"ETA\"] = ").Append(num(eta)).Append(",").Append(nl);
             sb.Append(i1).Append("[\"ETA_locked\"] = false,").Append(nl);
             sb.Append(i1).Append("[\"y\"] = ").Append(num(w.Y)).Append(",").Append(nl);

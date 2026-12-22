@@ -32,6 +32,9 @@ namespace DCE_Manager
     //
     // Convention : tout ce qui est visible/manipulé par l'utilisateur (labels, boutons, titres,
     // messages) est en anglais. Les commentaires et noms internes restent en français.
+    //
+    // Règle d'interface : action positive (Accept, Confirm, Yes, Send) à GAUCHE, action de sortie
+    // (Skip, No, Cancel) à DROITE, même taille, même ligne (voir LayoutActionPair).
     public class ScriptsModRunner_Form : Form
     {
         private readonly ProcessConsoleBridge _bridge = new ProcessConsoleBridge();
@@ -443,6 +446,7 @@ namespace DCE_Manager
                 if (_scanReliefAsked)
                     launchInfo.EnvironmentVariables["DCEM_SCAN_RELIEF"] = "1";
 
+                _startedAt = DateTime.Now;
                 _bridge.Start(launchInfo.ExePath, launchInfo.Arguments, _workingDirectory, launchInfo.EnvironmentVariables);
                 lblStatus.Text = "Running...";
                 progressRunning.Visible = true;
@@ -1399,6 +1403,32 @@ namespace DCE_Manager
 
             int width = ComputeUniformButtonWidth(fullTexts);
 
+            // Menu final Accept / Skip : Accept à gauche, Skip à droite (règle d'interface), puis le bouton de la carte de mission
+            int iAccept = options.FindIndex(o => o.Key.Equals("a", StringComparison.OrdinalIgnoreCase));
+            int iSkip = options.FindIndex(o => o.Key.Equals("s", StringComparison.OrdinalIgnoreCase));
+            if (options.Count == 2 && iAccept >= 0 && iSkip >= 0)
+            {
+                var pairRow = new Panel();
+                LayoutActionPair(pairRow,
+                    MakeSendButton(options[iAccept].Key, fullTexts[iAccept], width),
+                    MakeSendButton(options[iSkip].Key, fullTexts[iSkip], width));
+               
+
+                var btnMap = new Button()
+                {
+                    Text = "Show mission map",
+                    AutoSize = false,
+                    Width = pairRow.Width,
+                    Height = 34,
+                    Font = new Font(Font.FontFamily, 10F)
+                };
+                _toolTip.SetToolTip(btnMap, "SHOW MISSION MAP\nOpens the map of the mission that was just generated, so you can check it before you accept. It does not answer the question: you can still choose Accept or Skip.");
+                btnMap.Click += (s2, e2) => ShowMissionMapFront();
+                CurrentOptionsHost().Controls.Add(btnMap);
+                CurrentOptionsHost().Controls.Add(pairRow);
+                return;
+            }
+
             for (int i = 0; i < options.Count; i++)
                 AddSendButton(options[i].Key, fullTexts[i], width);
         }
@@ -1547,7 +1577,7 @@ namespace DCE_Manager
 
             int width = ComputeUniformButtonWidth(new[] { "Y - Yes, continue", "N - No, cancel" });
 
-            AddSendButton("y", "Y - Yes, continue", width);
+            Button btnYes = MakeSendButton("y", "Y - Yes, continue", width);
 
             var btnNo = new Button()
             {
@@ -1565,7 +1595,10 @@ namespace DCE_Manager
                 _userCancelled = true;
                 SendInput("n");
             };
-            CurrentOptionsHost().Controls.Add(btnNo); // corrigé : passait par panelQuickOptions en dur avant
+
+            var row = new Panel();
+            LayoutActionPair(row, btnYes, btnNo);       // Yes à gauche, No à droite
+            CurrentOptionsHost().Controls.Add(row);
         }
 
         // ---- Prompt "composition de vol" (ex: "4de" = 4 avions, ID d, tâche e) ----
@@ -1886,7 +1919,7 @@ namespace DCE_Manager
             RefreshComposerValidationState();
         }
 
-        // Le bouton "Confirm N flights" ne s'active que quand CHAQUE ligne a ivate void ShowMultiFlightComposer()un chiffre choisi.
+        // Le bouton "Confirm N flights" ne s'active que quand CHAQUE ligne a un chiffre choisi.
         private void RefreshComposerValidationState()
         {
             bool allSelected = _composerRows.Count > 0 && _composerRows.All(r => r.SelectedCount > 0);
@@ -2137,7 +2170,7 @@ namespace DCE_Manager
             {
                 if (_scanReliefAsked) ScanReliefCampaign = null;   // scan fait une seule fois : la case se décoche pour la suite
                 WritePruneStatsInMiz();
-                OpenMissionMapBehind();
+                if (!_mapOpenedAtPrompt) OpenMissionMapBehind();        // déjà ouverte à l'écran Accept / Skip : on ne la rouvre pas si on l'a fermée
             }
         }
 
@@ -2458,6 +2491,7 @@ namespace DCE_Manager
             string newCycle = line.Substring(CycleMarkerPrefix.Length);
             bool changed = newCycle != _headerCycle;
             _headerCycle = newCycle;
+            if (changed) { CloseMissionMap(); _mapOpenedAtPrompt = false; }       // nouveau cycle (Skip) : la carte de la mission abandonnée se ferme
             RefreshHeaderLabel();
 
             // Nouveau cycle (ex. après "Skip mission") : on repart d'un modèle vide, sauf si on est en train d'envoyer les choix / d'attendre le clic Confirm
@@ -2600,15 +2634,18 @@ namespace DCE_Manager
             _txtTargetFilter = new TextBox() { Dock = DockStyle.Top, Height = 24 };
             _txtTargetFilter.TextChanged += (s, e) => FilterTargetList();
 
-            var btnSendTarget = new Button() { Text = "Send selected target", Dock = DockStyle.Bottom, Height = 30 };
+            // Petit bouton à gauche (action positive), dans une barre du bas
+            var btnSendTarget = new Button() { Text = "Send selected target", Width = 170, Height = 30, Location = new Point(0, 3) };
             btnSendTarget.Click += (s, e) => SendSelectedTarget();
+            var targetBar = new Panel() { Dock = DockStyle.Bottom, Height = 36 };
+            targetBar.Controls.Add(btnSendTarget);
 
             _lstTargets = new ListBox() { Dock = DockStyle.Fill, Font = new Font(Font.FontFamily, 9.5F) };
             _lstTargets.DoubleClick += (s, e) => SendSelectedTarget();
 
             panel.Controls.Add(_lstTargets);
             panel.Controls.Add(_txtTargetFilter);
-            panel.Controls.Add(btnSendTarget);
+            panel.Controls.Add(targetBar);
 
             panelQuickOptions.Controls.Add(panel);
 
@@ -2750,25 +2787,16 @@ namespace DCE_Manager
                 }
             }
 
-            // Rangée horizontale : "Skip" à gauche (action négative), "Confirm" à droite
-            // (action positive) - convention volontaire pour limiter les clics par erreur.
-            var buttonRow = new Panel { Width = 800, Height = 40, Margin = new Padding(0, 10, 0, 10) };
+            // Règle d'interface : Confirm (action positive) à gauche, Skip (sortie) à droite
+            var buttonRow = new Panel { Margin = new Padding(0, 10, 0, 10) };
 
-            var btnSkip = new Button { Text = "Skip mission", Width = 150, Height = 26, Location = new Point(0, 7) };
-            btnSkip.Click += (s, e) => SkipAllFlightSections();
-            buttonRow.Controls.Add(btnSkip);
-
-            _btnConfirmAllFlights = new Button
-            {
-                Text = "Confirm all flights",
-                Width = 220,
-                Height = 32,
-                Enabled = false,
-                Location = new Point(buttonRow.Width - 220, 4)
-            };
+            _btnConfirmAllFlights = new Button { Text = "Confirm all flights", Width = 200, Height = 32, Enabled = false };
             _btnConfirmAllFlights.Click += (s, e) => ConfirmAllFlightSections();
-            buttonRow.Controls.Add(_btnConfirmAllFlights);
 
+            var btnSkip = new Button { Text = "Skip mission", Width = 200, Height = 32 };
+            btnSkip.Click += (s, e) => SkipAllFlightSections();
+
+            LayoutActionPair(buttonRow, _btnConfirmAllFlights, btnSkip);
             container.Controls.Add(buttonRow);
 
             panelQuickOptions.Controls.Add(container);
@@ -2960,8 +2988,24 @@ namespace DCE_Manager
             return width > panelAvailableWidth ? panelAvailableWidth : width;
         }
 
-        // Bouton générique : envoie "value" directement au clic, affiche "label".
-        private void AddSendButton(string value, string label, int width)
+        // ---- Règle d'interface : action positive (Accept, Confirm, Yes, Send) à gauche, action de sortie (Skip, No, Cancel) à droite ----
+        // Même taille (la plus grande des deux), même ligne, petit espace entre les deux. Tout couple de boutons doit passer par ici.
+        private static void LayoutActionPair(Panel row, Button positive, Button exit)
+        {
+            const int gap = 12;
+            int w = Math.Max(positive.Width, exit.Width);
+            int h = Math.Max(positive.Height, exit.Height);
+            positive.AutoSize = false;
+            exit.AutoSize = false;
+            positive.SetBounds(0, 0, w, h);
+            exit.SetBounds(w + gap, 0, w, h);
+            row.Size = new Size(w * 2 + gap, h);
+            row.Controls.Add(positive);
+            row.Controls.Add(exit);
+        }
+
+        // Bouton générique : envoie "value" directement au clic, affiche "label". Non ajouté : voir AddSendButton ou LayoutActionPair.
+        private Button MakeSendButton(string value, string label, int width)
         {
             var button = new Button()
             {
@@ -2976,9 +3020,12 @@ namespace DCE_Manager
             };
             _toolTip.SetToolTip(button, label);
             button.Click += (s, e) => SendInput((string)((Button)s).Tag);
+            return button;
+        }
 
-            //panelQuickOptions.Controls.Add(button);
-            CurrentOptionsHost().Controls.Add(button);
+        private void AddSendButton(string value, string label, int width)
+        {
+            CurrentOptionsHost().Controls.Add(MakeSendButton(value, label, width));
         }
 
         // Le script Lua attend que DCE_Manager joue le tour du wargame (pertes, combat, replis,
@@ -3104,6 +3151,8 @@ namespace DCE_Manager
                 case "acceptmission":
                     UpdateStepper(3); // dernière étape : "Confirm" - ce menu (a/s) est final,
                                       // qu'il y ait eu ou non une sélection de packages avant
+
+                    // La carte ne s'ouvre pas toute seule ici (elle s'afficherait derrière) : bouton "Show mission map" dans RebuildQuickOptions
                     break;
 
                 case "wargame":
@@ -3123,23 +3172,52 @@ namespace DCE_Manager
         private const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010;
 
         private Map_UI_Form _missionMap;
+        private DateTime _startedAt = DateTime.MinValue;    // heure de lancement du script : sert à savoir si le .miz est celui de cette génération
+        private bool _mapOpenedAtPrompt;                    // la carte a déjà été ouverte à l'écran Accept / Skip
+
+        // Le .miz le plus récent a été écrit pendant ce lancement (sinon on montrerait la mission précédente)
+        private bool MissionFileIsFresh()
+        {
+            try
+            {
+                string miz = Map_Drawings.FindMissionSource(_campaignName, true);
+                return miz != null && File.GetLastWriteTime(miz) >= _startedAt.AddSeconds(-2);
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         // Ouvre la carte de mission (non bloquante) juste DERRIÈRE cette Form : on remplace la fenêtre
         // de la carte dans l'ordre d'empilement, juste sous nous, sans activer la carte.
-        private void OpenMissionMapBehind()
+        // onlyIfFresh : à l'écran Accept / Skip, on n'ouvre que si le .miz est bien celui de cette génération.
+        // Sablier sur les deux fenêtres jusqu'à ce que la carte soit affichée et prête.
+        private void OpenMissionMapBehind(bool onlyIfFresh = false)
         {
             try
             {
                 if (_missionMap != null && !_missionMap.IsDisposed)
                     return;
 
+                if (onlyIfFresh && !MissionFileIsFresh())
+                {
+                    AppendOutputLine("[DCEM] mission map not opened yet: the .miz is not newer than this run");
+                    return;
+                }
+
+                UseWaitCursor = true;
+                Cursor.Current = Cursors.WaitCursor;
+
                 var map = new Map_UI_Form(_campaignName, true);
                 _missionMap = map;
+                map.UseWaitCursor = true;
                 map.FormClosed += (s, e) =>
                 {
                     if (ReferenceEquals(_missionMap, map)) _missionMap = null;
                     map.Dispose();
                 };
+                map.Shown += (s, e) => EndWaitWhenIdle(map);
 
                 map.Show();
                 SetWindowPos(map.Handle, Handle, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -3147,8 +3225,49 @@ namespace DCE_Manager
             }
             catch (Exception ex)
             {
+                UseWaitCursor = false;
                 FormUtils.LogRegister("ScriptsModRunner_Form | OpenMissionMapBehind | " + ex.Message);
             }
+        }
+
+        // Le sablier s'arrête quand la carte a fini de s'afficher (premier moment où l'application n'a plus rien à faire)
+        private void EndWaitWhenIdle(Form map)
+        {
+            EventHandler idle = null;
+            idle = (s, e) =>
+            {
+                Application.Idle -= idle;
+                UseWaitCursor = false;
+                if (!map.IsDisposed) map.UseWaitCursor = false;
+            };
+            Application.Idle += idle;
+        }
+
+        // Bouton "Show mission map" : ramène la carte devant (la rouvre si elle a été fermée)
+        private void ShowMissionMapFront()
+        {
+            if (_missionMap == null || _missionMap.IsDisposed)
+                OpenMissionMapBehind();
+
+            if (_missionMap != null && !_missionMap.IsDisposed)
+            {
+                _mapOpenedAtPrompt = true;      // l'utilisateur l'a vue : pas de réouverture automatique après Accept
+                if (_missionMap.WindowState == FormWindowState.Minimized)
+                    _missionMap.WindowState = FormWindowState.Normal;
+                _missionMap.Activate();
+            }
+        }
+
+        // Nouveau cycle (Skip) : la mission abandonnée ne doit plus être affichée.
+        // Si la carte garde des changements non enregistrés, elle pose sa question habituelle (et reste ouverte si on annule).
+        private void CloseMissionMap()
+        {
+            if (_missionMap == null || _missionMap.IsDisposed)
+                return;
+
+            Map_UI_Form map = _missionMap;
+            try { map.Close(); } catch { }
+            if (map.IsDisposed) _missionMap = null;
         }
 
         private const string MetarMarkerPrefix = "##DCEM_METAR##";

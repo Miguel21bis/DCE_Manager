@@ -44,7 +44,7 @@ namespace DCE_Manager
             if (_secRadio == null) return;
 
             List<List<double>> presets = null;
-            bool show = f != null && f.IsPlayer && _missionFile != "" && ParamConf.UserLevel == UserLevel.CampaignMaker;
+            bool show = f != null && f.IsPlayer && _missionFile != "";
             if (show)
             {
                 presets = PresetsOf(f, false);
@@ -52,7 +52,7 @@ namespace DCE_Manager
             }
 
             if (f != null && f.IsPlayer && !show)
-                FormUtils.LogRegister("Map radio | presets section hidden for '" + f.Name + "' | " + (_missionFile == "" ? "no mission file" : (ParamConf.UserLevel != UserLevel.CampaignMaker ? "user level is not CampaignMaker" : "no Radio table found (see the 'presets read' line)")));
+                FormUtils.LogRegister("Map radio | presets section hidden for '" + f.Name + "' | " + (_missionFile == "" ? "no mission file" : "no Radio table found (see the 'presets read' line)"));
             _radioHas = show;
             if (show)
             {
