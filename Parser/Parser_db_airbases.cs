@@ -109,6 +109,18 @@ namespace DCE_Manager
                                 info.Code = ParseStringTable(value as LuaTable);
                                 break;
 
+                            case "TACAN":
+                                info.Tacan = value?.ToString() ?? "";
+                                break;
+
+                            case "VOR":
+                                info.Vor = value?.ToString() ?? "";
+                                break;
+
+                            case "unitname":
+                                info.Ship = true;
+                                break;
+
                             case "ATC_frequency":
                                 info.ATCFrequencies = ParseDoubleList(value as LuaTable);
                                 break;

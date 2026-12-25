@@ -55,6 +55,8 @@ namespace DCE_Manager
 
         private ucCampaign campaignView;
 
+        private ucLiveries liveriesView;
+
         public ucCampaign CampaignView
         {
             get { return campaignView; }
@@ -89,6 +91,29 @@ namespace DCE_Manager
             KeyPreview = true;
 
             InitializeComponent();
+
+            // Onglet de gauche "Liveries" : seulement pour le CampaignMaker
+            int liveriesTabIndex = tabControl_LEFT.TabPages.IndexOf(tabPageLeft_Liveries);
+            Action showLiveriesTab = () =>
+            {
+                bool maker = ParamConf.UserLevel >= UserLevel.CampaignMaker;
+                bool shown = tabControl_LEFT.TabPages.Contains(tabPageLeft_Liveries);
+
+                if (maker && !shown)
+                    tabControl_LEFT.TabPages.Insert(Math.Min(liveriesTabIndex, tabControl_LEFT.TabPages.Count), tabPageLeft_Liveries);
+                else if (!maker && shown)
+                {
+                    if (tabControl_LEFT.SelectedTab == tabPageLeft_Liveries)
+                        tabControl_LEFT.SelectedTab = tabPageLeft_Campaigns;
+
+                    tabControl_LEFT.TabPages.Remove(tabPageLeft_Liveries);
+                }
+            };
+            but_Level_CampMaker.Click += (s, e) => showLiveriesTab();
+            but_level_User.Click += (s, e) => showLiveriesTab();
+            Shown += (s, e) => showLiveriesTab();
+
+            TextChanged += (s, e) => { if (Text != "DCE_Manager - Validated by GC-22") Text = "DCE_Manager - Validated by GC-22"; };     // titre fixe, quel que soit l'endroit qui écrit le titre (le nom de la config n'y est plus)
 
             //// Barre du haut : suit la largeur de la fenêtre, le combo Config reste collé à droite
             //panel_top.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -176,6 +201,10 @@ namespace DCE_Manager
             PlaceWebToggle();
             tabControl_LEFT.SelectedIndexChanged += (s, e) => UpdateWebToggleVisibility();
             UpdateWebToggleVisibility();
+
+            LoadoutScan_Button_Sync();
+
+            TaskScan_Button_Sync();   // TEMPORAIRE : bouton Check tasks (TaskScan.cs)
 
             // Écoute les demandes de debriefing venant de DCS (DCE_Manager.exe --debrief).
             // Après LoadConfiguration() : le listener a besoin des chemins pour travailler.
@@ -285,6 +314,8 @@ namespace DCE_Manager
         {
             if (_webToggle != null)
                 _webToggle.Visible = (tabControl_LEFT.SelectedTab == tabPageLeft_Campaigns);
+
+            LoadoutScan_Button_Sync();
         }
 
         // Évite l'écart (ou le chevauchement) entre la partie gauche et le panneau de droite
@@ -293,7 +324,7 @@ namespace DCE_Manager
             if (tabControl_LEFT == null || panelRightView == null) return;
 
             int w = panelRightView.Left - tabControl_LEFT.Left - 8;
-            if (w > 300) tabControl_LEFT.Width = w;
+            if (w >= MinPaneWidth) tabControl_LEFT.Width = w;
         }
 
         // ===== Séparateur déplaçable entre la partie gauche et le panneau de droite =====
@@ -319,11 +350,17 @@ namespace DCE_Manager
             _splitter.MouseDown += (s, e) =>
             {
                 if (e.Button == MouseButtons.Left)
+                {
                     _splitterDragging = true; // la souris reste capturée par le panel pendant le glisser
+                    _dragStartWidth = panelRightView.Width;
+                }
             };
 
             _splitter.MouseUp += (s, e) =>
             {
+                if (_splitterDragging)
+                    RememberManualSplit();
+
                 _splitterDragging = false;
                 _splitter.BackColor = SystemColors.Control;
             };
@@ -357,6 +394,95 @@ namespace DCE_Manager
 
             ResumeLayout();
         }
+
+        // ===== Bouton <=> du panneau de droite (ucCampaign) : assez large pour l'onglet ouvert =====
+        // Seul le séparateur bouge : la fenêtre ne change pas de taille.
+        // Le panneau de droite ne dépasse jamais 80 % de la largeur actuelle de la fenêtre.
+        // Re-clic : il reprend sa largeur d'avant.
+        // Séparateur déplacé à la main : le clic remet la largeur d'avant le premier déplacement.
+        private const double WideMaxRatio = 0.80;
+
+        private bool _wide;
+        private bool _wideHooked;
+        private int _wideOldRightWidth;         // largeur du panneau de droite avant le mode large
+        private int _wideTarget;                // largeur voulue pendant le mode large (avant la limite des 80 %)
+        private int _dragStartWidth;            // largeur au début d'un glisser du séparateur
+        private int _manualOldWidth;            // largeur avant le premier déplacement à la main (0 = pas déplacé)
+
+        public bool IsWide { get { return _wide; } }
+
+        public bool HasManualSplit { get { return _manualOldWidth > 0; } }
+
+        // Fin d'un glisser du séparateur
+        private void RememberManualSplit()
+        {
+            if (panelRightView.Width == _dragStartWidth)
+                return;                             // simple clic
+
+            if (_wide)
+                _wideTarget = panelRightView.Width; // le choix de l'utilisateur est gardé si la fenêtre change de taille
+            else if (_manualOldWidth == 0)
+                _manualOldWidth = _dragStartWidth;
+        }
+
+        // extra = largeur qui manque (px) ; 0 ou moins = rien à élargir
+        public void ToggleWideRight(int extra)
+        {
+            if (_wide)
+            {
+                _wide = false;
+                SetRightWidth(_wideOldRightWidth);
+                return;
+            }
+
+            if (_manualOldWidth > 0)
+            {
+                SetRightWidth(_manualOldWidth);
+                _manualOldWidth = 0;
+                return;
+            }
+
+            if (extra <= 0)
+                return;
+
+            int wanted = panelRightView.Width + extra;
+            int width = Math.Min(wanted, MaxWideWidth());
+
+            if (width <= panelRightView.Width)
+                return;                             // déjà au maximum
+
+            if (!_wideHooked)
+            {
+                Resize += (s, e) => ReflowWide();   // fenêtre agrandie / réduite : la limite des 80 % est recalculée
+                _wideHooked = true;
+            }
+
+            _wideOldRightWidth = panelRightView.Width;
+            _wideTarget = wanted;
+            _wide = true;
+
+            SetRightWidth(width);
+        }
+
+        private int MaxWideWidth()
+        {
+            return (int)(ClientSize.Width * WideMaxRatio);
+        }
+
+        // Place le séparateur pour obtenir cette largeur (la liste de gauche garde au moins MinPaneWidth)
+        private void SetRightWidth(int width)
+        {
+            MoveSplitterTo(panelRightView.Right - width - SplitterWidth / 2);
+        }
+
+        private void ReflowWide()
+        {
+            if (!_wide || WindowState == FormWindowState.Minimized)
+                return;
+
+            SetRightWidth(Math.Min(_wideTarget, MaxWideWidth()));
+        }
+
 
         private void LoadConfiguration()
         {
@@ -1062,11 +1188,6 @@ namespace DCE_Manager
             {
                 // On quitte (ou on n'est pas sur) l'onglet Campaigns → reset complet
                 CampaignGridLeft.ResetCurrentCampaign();
-
-                Main_Form.Instance.CampaignView.buttonSaveChgtCampaign.Visible = false;
-                Main_Form.Instance.CampaignView.buttonResetBackup.Visible = false;
-                Main_Form.Instance.CampaignView.radioButton_INIT_CAMP.Visible = false;
-                Main_Form.Instance.CampaignView.radioButton_ACTIVE_CAMP.Visible = false;
             }
 
             //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1145,7 +1266,7 @@ namespace DCE_Manager
                 panel_About_Credit_Icon.Dock = DockStyle.Bottom; // garde sa Height (43) du Designer
 
                 tabPageLeft_About.Controls.Add(aboutView);
-                aboutView.Controls.Add(panel_About_Credit_Icon); // ajouté APRÈS -> se cale en bas sans rien casser
+                aboutView.AddCredits(panel_About_Credit_Icon);     // la barre Icons8 / Veronoy va en bas de la rubrique Credits
 
                 CampaignGridLeft.UpdateCampaignButtonsVisibility();
             }
@@ -1158,6 +1279,20 @@ namespace DCE_Manager
             {
                 catalogUpdater.DisplayCatalog();
 
+                CampaignGridLeft.UpdateCampaignButtonsVisibility();
+            }
+            else if (e.TabPage == tabPageLeft_Liveries)
+            {
+                ShowHome();
+
+                if (liveriesView == null)
+                {
+                    liveriesView = new ucLiveries();
+                    liveriesView.Dock = DockStyle.Fill;
+                    tabPageLeft_Liveries.Controls.Add(liveriesView);
+                }
+
+                liveriesView.RefreshFromDisk();
                 CampaignGridLeft.UpdateCampaignButtonsVisibility();
             }
 

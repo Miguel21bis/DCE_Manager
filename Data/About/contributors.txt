@@ -3,6 +3,8 @@
 # Les lignes vides ou commencant par # sont ignorees.
 
 mbot.png|MBOT|Campaign concept
+GC_22.png|GC-22|Tests
+psyko.png|Rayak 84 Psyko|ATC_ShutUp
 tomsk.png|TOMSK|Mission scripting / Preamble
 zarbas.png|ZARBAS|Mission design
 eagle.png|EAGLE|Debugging and tools

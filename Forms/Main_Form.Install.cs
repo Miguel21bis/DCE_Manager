@@ -377,13 +377,34 @@ namespace DCE_Manager
                 // Format léger "Export campagne" (bouton Export de la grid, une seule campagne) :
                 // pris en charge à part, tout le reste de cette méthode est conçu pour l'autre
                 // format, le paquet de distribution complet (ScriptsMod + Mods\tech\... + SavedGames).
+
+                if (await CampaignLiveryPackages.TryInstallLiveryZipAsync(this, zipPath, textBox_SavedGames.Text))
+                {
+                    _selectedCampaignZipPath = "";
+                    dropZoneControl1.ResetState();
+                    Cursor.Current = Cursors.Default;
+                    return;
+                }
+
                 if (CampaignImporter.LooksLikeExportedCampaignZip(zipPath))
                 {
                     string campaignsRootImport = Path.Combine(textBox_SavedGames.Text, @"Mods\tech\DCE\Missions\Campaigns");
                     string savedGamesRootImport = textBox_SavedGames.Text;
 
+                    // Nom deja pris ? On demande : ecraser (avec sauvegarde), installer a cote (version), ou lettre.
+                    string packageNameImport = CampaignInstallChoice.ReadExportFolderName(zipPath);
+                    CampaignInstallChoice.Decision choiceImport = CampaignInstallChoice.Ask(this, campaignsRootImport, packageNameImport, CampaignInstallChoice.ReadZipVersion(zipPath));
+
+                    if (choiceImport.Cancel)
+                    {
+                        Cursor.Current = Cursors.Default;
+                        return;
+                    }
+
                     string importedName = null;
                     Exception extractionError = null;
+                    string backupPathImport = null;
+                    string tempDirImport = null;
 
                     // Extraction sur un thread du pool + petite form de progression maison.
                     // Le "await" rend la main à la boucle de messages pendant l'opération :
@@ -409,9 +430,20 @@ namespace DCE_Manager
                         try
                         {
                             importedName = await Task.Run(() =>
-                                CampaignImporter.ExtractExportedCampaignZip(
-                                    zipPath, campaignsRootImport, savedGamesRootImport,
-                                    (percent, parentFolder) => reporter.Report(Tuple.Create(percent, parentFolder))));
+                            {
+                                // sauvegarde d'abord (si echec : exception, rien n'est ecrase), puis copie renommee du zip si besoin
+                                if (choiceImport.Overwrite)
+                                    backupPathImport = CampaignInstallChoice.Backup(campaignsRootImport, choiceImport.NewName);
+
+                                string zipToExtract = zipPath;
+
+                                if (choiceImport.NewName != packageNameImport)
+                                    zipToExtract = CampaignInstallChoice.MakeRenamedZip(zipPath, packageNameImport, choiceImport.NewName, out tempDirImport);
+
+                                return CampaignImporter.ExtractExportedCampaignZip(
+                                    zipToExtract, campaignsRootImport, savedGamesRootImport,
+                                    (percent, parentFolder) => reporter.Report(Tuple.Create(percent, parentFolder)));
+                            });
                         }
                         catch (Exception ex)
                         {
@@ -425,15 +457,26 @@ namespace DCE_Manager
 
                     Cursor.Current = Cursors.Default;
 
+                    CampaignInstallChoice.DeleteTemp(tempDirImport);
+
                     if (extractionError != null)
                     {
                         FormUtils.ErrorGeneral_BoxOrLog(extractionError, "Import campaign package", zipPath, true, true);
                         return;
                     }
 
+                    // Installee sous un autre nom : titre de camp_init.lua et texte du .cmp
+                    if (choiceImport.NewName != packageNameImport)
+                        CampaignInstallChoice.RenameInside(campaignsRootImport, packageNameImport, choiceImport.NewName);
+
                     // Régénère path.bat/.cmp/.png avec les chemins DCS locaux et rafraîchit la
                     // grid - même mécanique que le bouton 🔧 Repair.
                     await CampaignGridLeft.RepairCampaignAsync(importedName, "Import");
+
+                    await CampaignLiveryPackages.AfterCampaignImportAsync(this, zipPath, textBox_SavedGames.Text, importedName);
+
+                    if (backupPathImport != null)
+                        MessageBox.Show("The previous campaign was saved here:\r\n" + backupPathImport, "Backup");
 
                     _selectedCampaignZipPath = "";
                     dropZoneControl1.ResetState();
@@ -485,28 +528,49 @@ namespace DCE_Manager
 
                 //---------------REGARDE si la CAMPAGNE est déjà installée ----------------------
 
-                ParamCampaign.PathCampaign = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + ParamCampaign.NameCampaign;
+                // Nom deja pris ? On demande : ecraser (avec sauvegarde), installer a cote (version), ou lettre.
+                string campaignsRootDist = Path.Combine(ParamConf.PATH_SavedGames_DCS, @"Mods\tech\DCE\Missions\Campaigns");
+                string packageName = NameCampaign;
+                CampaignInstallChoice.Decision choice = CampaignInstallChoice.Ask(this, campaignsRootDist, packageName, CampaignInstallChoice.ReadZipVersion(zipPath));
 
-                if (Directory.Exists(ParamCampaign.PathCampaign))
+                if (choice.Cancel)
                 {
-                    DialogResult result = MessageBox.Show(
-                    "The campaign already seems to be already installed. Do you want to overrun it?.",
-                    "Attention",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question
-                 );
+                    Cursor.Current = Cursors.Default;
+                    return;
+                }
 
-                    if (result == DialogResult.No)
-                    {
-                        return;
-                    }
+                NameCampaign = choice.NewName;
+                ParamCampaign.NameCampaign = NameCampaign;
+                ParamCampaign.PathCampaign = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + NameCampaign;
+
+                string zipToInstall = zipPath;
+                string tempDirInstall = null;
+                string backupPath = null;
+
+                try
+                {
+                    // sauvegarde d'abord : si elle echoue, on s'arrete avant d'ecraser quoi que ce soit
+                    if (choice.Overwrite)
+                        backupPath = CampaignInstallChoice.Backup(campaignsRootDist, NameCampaign);
+
+                    if (NameCampaign != packageName)
+                        zipToInstall = CampaignInstallChoice.MakeRenamedZip(zipPath, packageName, NameCampaign, out tempDirInstall);
+                }
+                catch (Exception exPrepare)
+                {
+                    CampaignInstallChoice.DeleteTemp(tempDirInstall);
+                    FormUtils.ErrorGeneral_BoxOrLog(exPrepare, "Install campaign (backup / rename)", zipPath, true, true);
+                    Cursor.Current = Cursors.Default;
+                    return;
                 }
 
 
 
                 //---------------ENREGISTRE ici les fichiers de la campagne ----------------------
 
-                ZipExtractReport zipReport = ExtractZipFileToDirectory(_selectedCampaignZipPath, true);
+                ZipExtractReport zipReport = ExtractZipFileToDirectory(zipToInstall, true);
+
+                CampaignInstallChoice.DeleteTemp(tempDirInstall);
 
                 // Zip refusé : le message a déjà été montré. On s'arrête ici (avant, l'installation
                 // continuait et finissait quand même par "successfully installed").
@@ -531,6 +595,10 @@ namespace DCE_Manager
                     Cursor.Current = Cursors.Default;
                     return;
                 }
+
+                // Installee sous un autre nom : titre de camp_init.lua et texte du .cmp
+                if (NameCampaign != packageName)
+                    CampaignInstallChoice.RenameInside(campaignsRootDist, packageName, NameCampaign);
 
                 // Active / Debug / Debriefing ne sont jamais installés avec leur contenu (parties de l'auteur),
                 // mais les dossiers vides doivent exister. Sans effet s'ils existent déjà.
@@ -597,6 +665,9 @@ namespace DCE_Manager
                 bool toutEstOk = zipReport.Failed == 0 && zipReport.Warnings.Count == 0;
 
                 string resultText = ParamCampaign.NameCampaign + (toutEstOk ? " successfully installed." : " installed, but with problems.");
+
+                if (backupPath != null)
+                    bilan += "\r\n\r\nThe previous campaign was saved here:\r\n" + backupPath;
 
                 MessageBox.Show(resultText + bilan + rappel, toutEstOk ? "Information" : "Warning");
                 FormUtils.LogRegister(resultText + bilan + rappel);

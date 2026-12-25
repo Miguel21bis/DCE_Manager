@@ -310,6 +310,9 @@ namespace DCE_Manager.Parameters
         public bool Divert { get; set; }
         public bool Inactive { get; set; }
         public bool BaseAirStart { get; set; }
+        public string Tacan { get; set; }       // "46X" : canal TACAN de la base ("" ou null = aucun)
+        public string Vor { get; set; }         // "117.7" : fréquence VOR en MHz ("" ou null = aucun)
+        public bool Ship { get; set; }          // navire / porte-avions (champ unitname) : il bouge, pas de balise fixe
         public double X { get; set; }
         public double Y { get; set; }
 
@@ -371,6 +374,7 @@ namespace DCE_Manager.Parameters
         public static CampaignLuaData Current { get; set; }
 
         public HashSet<string> PlayableAircraft { get; set; }
+        public Dictionary<string, string> FolderModName { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> AllPlaneHeli { get; set; }
         public HashSet<string> TabSquad { get; set; } = new HashSet<string>();
 
@@ -380,6 +384,51 @@ namespace DCE_Manager.Parameters
         public Dictionary<string, Dictionary<string, Dictionary<string, string>>> SpecificCallnames { get; set; }
 
         public Dictionary<string, List<string>> TaskByPlane { get; set; }
+
+        // LoadoutTasks[type][tâche] = null (loadout pour tous les pays) ou liste des pays autorisés ; tâche absente = aucun loadout.
+        // LoadoutTasks == null (erreur Lua) : on ne grise rien.
+        public Dictionary<string, Dictionary<string, List<string>>> LoadoutTasks { get; set; }
+
+        // Les loadouts de la campagne connaissent-ils ce type d'avion ?
+        public bool LoadoutsKnownForType(string type)
+        {
+            return LoadoutTasks != null
+                && !string.IsNullOrEmpty(type)
+                && LoadoutTasks.ContainsKey(type);
+        }
+
+        // Un loadout existe-t-il pour cette tâche, ce type, cette campagne et ce pays ?
+        // Même règle pour la form d'édition, la liste des squads et le scan des campagnes.
+        // reason = explication courte, detail = texte complet (infobulle).
+        // Pas de données (erreur Lua, type inconnu) : true, on ne grise rien.
+        public bool TaskHasLoadout(string type, string country, string task, out string reason, out string detail)
+        {
+            reason = "";
+            detail = "";
+
+            if (!LoadoutsKnownForType(type))
+                return true;
+
+            List<string> countries;
+
+            if (!LoadoutTasks[type].TryGetValue(task, out countries))
+            {
+                reason = "no loadout";
+                detail = "No loadout found for " + type + " with the task " + task + " in this campaign.";
+                return false;
+            }
+
+            // null = loadouts ouverts à tous les pays
+            if (countries == null || string.IsNullOrEmpty(country))
+                return true;
+
+            if (countries.Any(c => string.Equals(c, country, StringComparison.OrdinalIgnoreCase)))
+                return true;
+
+            reason = "other country";
+            detail = "Loadouts for " + task + " exist only for: " + string.Join(", ", countries) + ". Current country: " + country + ".";
+            return false;
+        }
 
         public List<string> Country { get; set; } = new List<string>();
 

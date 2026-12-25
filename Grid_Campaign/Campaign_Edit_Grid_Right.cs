@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -91,6 +91,18 @@ namespace DCE_Manager
         {
             if (grid == null) return;
 
+            // Double buffering : DoubleBuffered est protégée sur DataGridView, d'où la reflection (réduit le scintillement)
+            try
+            {
+                typeof(DataGridView).GetProperty("DoubleBuffered",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .SetValue(grid, true, null);
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("RegisterGrid | double buffering impossible : " + ex.Message);
+            }
+
             grid.CellMouseDown -= Grid_CellMouseDown;
             grid.CellMouseDown += Grid_CellMouseDown;
 
@@ -114,13 +126,305 @@ namespace DCE_Manager
             _campaignContext.LuaData = loader.Load(_campaignName);
         }
 
-        public void LoadSquads()
+        // fixTasks = false : on vient de remettre le backup (bouton Reset), on ne le corrige pas aussitot
+        public void LoadSquads(bool fixTasks = true)
         {
+            Parser_OobAir.NamesTouched = false;   // rechargement depuis les fichiers : plus rien à propager
             var parser = new Parser_OobAir();
             CurrentCampaignSquads = parser.LoadCampaignSquads(_campaignName);
             CurrentSquads = List_oob_air_Manager.List_oob_air;
             _form1.currentSquads = CurrentSquads;
+
+            // Vieux fichiers : remet les tasks des squads en accord avec UTIL_Data et les mods (voir FixTasksOfSquads)
+            if (fixTasks)
+                FixTasksOfSquads();
+
             _campGridLft.RefreshGrids();
+        }
+
+        // Campagnes pour lesquelles la question a deja ete posee pendant cette session du programme (une fois par campagne)
+        private static readonly HashSet<string> _tasksFixAsked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Ce qu'il faudrait corriger pour un squad (calcule d'abord, applique seulement si le CampaignMaker est d'accord)
+        private class TasksFixPlan
+        {
+            public Squad Sq;
+            public string Who;
+            public bool IsActive;
+            public List<string> Added = new List<string>();          // tasks a ajouter (decochees)
+            public List<string> RemovedKeys = new List<string>();    // tasks a retirer
+            public List<string> RemovedLabels = new List<string>();  // idem, pour le log
+            public List<string> RemovedTicked = new List<string>();  // celles qui valaient true
+            public List<string> Kept = new List<string>();           // laissees en place
+        }
+
+        // Aligne les tasks de tous les squads (Init et Active) sur celles que propose leur type (TaskByPlane = UTIL_Data + fichiers des mods).
+        // CampaignMaker SEULEMENT, et seulement si le CampaignMaker est d'accord :
+        //   1. on calcule les corrections sans rien changer ;
+        //   2. s'il y en a, une question Oui/Non les liste (une seule question pour tout, posee une fois par session et par campagne) ;
+        //   3. Oui : corrections appliquees et fichiers reecrits. Non : rien ne change (ni memoire, ni fichiers).
+        // Regles de correction :
+        //   - task proposee par le type et absente du squad -> ajoutee DECOCHEE (coef 1)
+        //   - task decochee que le type ne propose pas      -> retiree
+        //   - tache COCHEE non proposee                     -> jamais touchee (signalee en orange dans la fenetre d'edition)
+        //   - Spotter                                       -> jamais touchee (inventee par DCE)
+        //   - Escort Jammer : meme regle que Spotter TANT QUE UTIL_Data ne le propose a aucun type ;
+        //                     des qu'un type l'offre (addonTasks), il devient une task normale et est retire, meme coche,
+        //                     des types qui ne le proposent pas
+        //   - type absent de TaskByPlane, ou squad sans tasks : le squad n'est pas touche
+        // Le log contient tout (propose, reponse, resultat).
+        private void FixTasksOfSquads()
+        {
+            try
+            {
+                if (ParamConf.UserLevel != UserLevel.CampaignMaker)
+                {
+                    FormUtils.LogRegister("FixTasksOfSquads | " + _campaignName + " | pas de correction : niveau utilisateur different de CampaignMaker");
+                    return;
+                }
+
+                Dictionary<string, List<string>> map = _campaignContext?.LuaData?.TaskByPlane;
+
+                if (map == null || map.Count == 0 || CurrentSquads == null)
+                {
+                    FormUtils.LogRegister("FixTasksOfSquads | " + _campaignName + " | rien verifie : TaskByPlane "
+                        + (map == null ? "absent" : map.Count == 0 ? "vide" : "present") + ", squads " + (CurrentSquads == null ? "absents" : "presents"));
+                    return;
+                }
+
+                bool jammerManaged = map.Values.Any(l => l != null && l.Contains("Escort Jammer"));
+
+                var plans = new List<TasksFixPlan>();
+                var notes = new List<string>();   // log : ce qui sera laisse en place, et pourquoi
+                var unknownTypes = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+                int nbChecked = 0;
+
+                // ---- 1. Calcul (rien n'est modifie) ----
+                foreach (Squad sq in CurrentSquads)
+                {
+                    if (sq == null || string.IsNullOrEmpty(sq.Type) || sq.Tasks == null || sq.Tasks.Count == 0)
+                        continue;
+
+                    List<string> offeredList;
+
+                    if (!map.TryGetValue(sq.Type, out offeredList) || offeredList == null || offeredList.Count == 0)
+                    {
+                        unknownTypes.Add(sq.Type);
+                        continue;
+                    }
+
+                    nbChecked++;
+
+                    bool isActive = string.Equals(sq.FolderFile, "Active", StringComparison.OrdinalIgnoreCase);
+                    var plan = new TasksFixPlan
+                    {
+                        Sq = sq,
+                        IsActive = isActive,
+                        Who = sq.Name + " (" + sq.Type + ", " + (isActive ? "Active" : "Init") + ") : "
+                    };
+
+                    var offered = new HashSet<string>(offeredList);
+
+                    foreach (string t in offered.OrderBy(x => x))
+                    {
+                        if (!sq.Tasks.ContainsKey(t))
+                            plan.Added.Add(t);
+                    }
+
+                    // Les tasks que le type ne propose pas
+                    foreach (KeyValuePair<string, bool> k in sq.Tasks.OrderBy(x => x.Key))
+                    {
+                        if (offered.Contains(k.Key))
+                            continue;
+
+                        bool jammer = string.Equals(k.Key, "Escort Jammer", StringComparison.OrdinalIgnoreCase);
+
+                        if (jammer && jammerManaged)
+                        {
+                            // UTIL_Data gere Escort Jammer : ce type ne le propose pas, on le retire meme coche
+                            plan.RemovedKeys.Add(k.Key);
+                            plan.RemovedLabels.Add(k.Key + (k.Value ? " (was ticked)" : ""));
+
+                            if (k.Value)
+                                plan.RemovedTicked.Add(k.Key);
+                        }
+                        else if (LoadoutAlerts.IsFreeTask(k.Key))
+                        {
+                            plan.Kept.Add(k.Key + " (free task" + (jammer ? ", UTIL_Data does not offer it to any type yet" : "") + ")");
+                        }
+                        else if (!k.Value)
+                        {
+                            plan.RemovedKeys.Add(k.Key);
+                            plan.RemovedLabels.Add(k.Key);
+                        }
+                        else
+                        {
+                            plan.Kept.Add(k.Key + " (ticked, not offered)");
+                        }
+                    }
+
+                    if (plan.Kept.Count > 0)
+                        notes.Add(plan.Who + "left as is : " + string.Join(", ", plan.Kept) + "   [offered by the type : " + string.Join(", ", offered.OrderBy(x => x)) + "]");
+
+                    if (plan.Added.Count > 0 || plan.RemovedKeys.Count > 0)
+                        plans.Add(plan);
+                }
+
+                var lines = new List<string>();
+
+                foreach (TasksFixPlan p in plans)
+                    lines.Add(p.Who + (p.Added.Count > 0 ? "add " + string.Join(", ", p.Added) : "")
+                        + (p.Added.Count > 0 && p.RemovedLabels.Count > 0 ? " ; " : "")
+                        + (p.RemovedLabels.Count > 0 ? "remove " + string.Join(", ", p.RemovedLabels) : ""));
+
+                string head = "FixTasksOfSquads | " + _campaignName + " | " + CurrentSquads.Count + " squad(s), " + nbChecked + " checked, "
+                    + plans.Count + " to correct | Escort Jammer managed by UTIL_Data : " + (jammerManaged ? "yes" : "no")
+                    + (unknownTypes.Count > 0 ? " | types not in TaskByPlane (not checked) : " + string.Join(", ", unknownTypes) : "");
+
+                string details = (lines.Count > 0 ? "\r\n    " + string.Join("\r\n    ", lines.ToArray()) : "")
+                    + (notes.Count > 0 ? "\r\n    -- left as is --\r\n    " + string.Join("\r\n    ", notes.ToArray()) : "");
+
+                if (plans.Count == 0)
+                {
+                    FormUtils.LogRegister(head + " | nothing to correct, nothing written" + details);
+                    return;
+                }
+
+                // Une seule fois par session et par campagne
+                if (!_tasksFixAsked.Add(_campaignName))
+                {
+                    FormUtils.LogRegister(head + " | already asked in this session, nothing changed" + details);
+                    return;
+                }
+
+                // ---- 2. La question ----
+                var popupLines = new List<string>();
+                int nbAdded = 0;
+                int nbRemovedUnticked = 0;
+
+                foreach (TasksFixPlan p in plans)
+                {
+                    nbAdded += p.Added.Count;
+                    nbRemovedUnticked += p.RemovedKeys.Count - p.RemovedTicked.Count;
+
+                    if (p.RemovedTicked.Count > 0)
+                        popupLines.Add(p.Who + string.Join(", ", p.RemovedTicked));
+                }
+
+                string logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DCE_Manager", "log.txt");
+
+                var text = new System.Text.StringBuilder();
+                text.Append("Some squads do not match the tasks of their aircraft (UTIL_Data and the mod files).\r\n");
+                text.Append("Squads to correct: " + plans.Count + "\r\n");
+
+                if (popupLines.Count > 0)
+                {
+                    text.Append("\r\nTicked tasks that would be REMOVED:\r\n");
+
+                    foreach (string line in popupLines.Take(15))
+                        text.Append(line + "\r\n");
+
+                    if (popupLines.Count > 15)
+                        text.Append("... and " + (popupLines.Count - 15) + " more.\r\n");
+                }
+
+                text.Append("\r\nUnticked tasks to add: " + nbAdded + "\r\n");
+                text.Append("Unticked tasks to remove: " + nbRemovedUnticked + "\r\n");
+                text.Append("\r\nCorrect them now and save the files?\r\n");
+                text.Append("(No = nothing changes. You will not be asked again for this campaign until the program is restarted.)\r\n");
+                text.Append("\r\nThe full list is written in the log:\r\n" + logPath);
+
+                DialogResult answer = MessageBox.Show(Main_Form.Instance, text.ToString(), "Squad tasks to correct", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+
+                if (answer != DialogResult.Yes)
+                {
+                    FormUtils.LogRegister(head + " | answer: NO, nothing changed" + details);
+                    return;
+                }
+
+                // ---- 3. Application ----
+                bool initChanged = false;
+                bool activeChanged = false;
+
+                foreach (TasksFixPlan p in plans)
+                {
+                    if (p.Sq.TasksCoef == null)
+                        p.Sq.TasksCoef = new Dictionary<string, double>();
+
+                    foreach (string t in p.Added)
+                    {
+                        p.Sq.Tasks[t] = false;
+
+                        if (!p.Sq.TasksCoef.ContainsKey(t))
+                            p.Sq.TasksCoef[t] = 1.0;
+                    }
+
+                    foreach (string t in p.RemovedKeys)
+                    {
+                        p.Sq.Tasks.Remove(t);
+                        p.Sq.TasksCoef.Remove(t);
+                    }
+
+                    if (p.IsActive) activeChanged = true; else initChanged = true;
+                }
+
+                // Ecriture : pas si des squads en doublon ont ete renommes en memoire (c'est a l'utilisateur de decider du nouveau nom)
+                string saveText;
+
+                if (Parser_OobAir.NamesTouched)
+                {
+                    saveText = "The files were NOT saved yet, because some squads have duplicate names. Rename them, then click Save Campaign.";
+                }
+                else
+                {
+                    var failed = new List<string>();
+
+                    if (initChanged && !WriteTasksPart("Init"))
+                        failed.Add("Init\\oob_air_init.lua");
+
+                    if (activeChanged && !WriteTasksPart("Active"))
+                        failed.Add("Active\\oob_air.lua");
+
+                    saveText = failed.Count == 0
+                        ? "The files were saved."
+                        : "NOT saved: " + string.Join(", ", failed) + ". The corrections are kept in memory: click Save Campaign.";
+                }
+
+                FormUtils.LogRegister(head + " | answer: YES, corrected | " + saveText + details);
+
+                // Un message seulement s'il y a un probleme d'enregistrement
+                if (saveText != "The files were saved.")
+                    MessageBox.Show(Main_Form.Instance, "The tasks were corrected. " + saveText + "\r\n\r\nSee the log:\r\n" + logPath,
+                        "Squad tasks corrected", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("FixTasksOfSquads('" + _campaignName + "') a échoué : " + ex);
+            }
+        }
+
+        // Reecrit le fichier oob_air d'une partie (Init ou Active). false = fichier absent, ou rien n'a ete ecrit.
+        private bool WriteTasksPart(string part)
+        {
+            string campaign = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + _campaignName;
+            string path = part == "Init" ? campaign + @"\Init\oob_air_init.lua" : campaign + @"\Active\oob_air.lua";
+
+            try
+            {
+                if (!File.Exists(path))
+                    return false;
+
+                DateTime before = File.GetLastWriteTimeUtc(path);
+
+                modifiedCampaign(path, part == "Init" ? campaign + @"\Init\oob_air_init_backup_DTT.lua" : null, part, false);
+
+                return File.GetLastWriteTimeUtc(path) != before;
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("FixTasksOfSquads | ecriture de " + path + " : " + ex);
+                return false;
+            }
         }
 
         // 2. Implémentation de Dispose()
@@ -533,9 +837,77 @@ namespace DCE_Manager
             rtb.AppendText(bug);
         }
 
- 
+
+        // Familles de squads encore en doublon (clés renvoyées par DuplicateKey).
+        // Recalculé à chaque rafraîchissement de grille : renommer un squad remet donc les autres en couleur normale.
+        private static HashSet<string> _duplicateKeys = new HashSet<string>();
+
+        // Clé de famille : camp + nom. Les squads "DOUBLON-174 ARW-1", "DOUBLON-174 ARW-2"... forment UNE famille
+        // (clé "d:174 arw") ; un nom normal forme sa propre famille avec les squads de même nom exact.
+        private static string DuplicateKey(Squad s)
+        {
+            string name = (s.Name ?? "").Trim();
+            string family = "";
+
+            if (Parser_OobAir.IsDoublonName(name))
+            {
+                family = "d:";
+                name = name.Substring(Parser_OobAir.DoublonPrefix.Length);
+
+                int dash = name.LastIndexOf('-');
+                int number;
+                if (dash > 0 && int.TryParse(name.Substring(dash + 1), out number))
+                    name = name.Substring(0, dash);
+            }
+
+            return ((s.SideString ?? "") + "|" + family + name).ToLowerInvariant();
+        }
+
+        // Squad "en défaut" : sa famille compte encore au moins 2 squads dans Init ou dans Active.
+        // Un squad DOUBLON-... resté seul de sa famille (les autres ont été renommés) n'est plus en défaut.
+        private static bool IsBugSquad(Squad s)
+        {
+            return s != null && _duplicateKeys.Contains(DuplicateKey(s));
+        }
+
+        // Recalcule les familles en doublon et met (ou retire) le petit ⚠ sur les onglets OOB Blue / OOB Red.
+        // Init ET Active comptent : un défaut dans l'un des deux suffit.
+        private static void RefreshDuplicateState(List<Squad> squads)
+        {
+            _duplicateKeys = new HashSet<string>();
+
+            foreach (var family in squads.GroupBy(DuplicateKey))
+            {
+                int nbInit = family.Count(s => s.FolderFile == "Init");
+                int nbActive = family.Count(s => s.FolderFile == "Active");
+
+                if (nbInit > 1 || nbActive > 1)
+                    _duplicateKeys.Add(family.Key);
+            }
+
+            bool blue = false;
+            bool red = false;
+
+            foreach (Squad s in squads)
+            {
+                if (!IsBugSquad(s)) continue;
+
+                if (s.SideString == "blue") blue = true;
+                else if (s.SideString == "red") red = true;
+            }
+
+            var view = Main_Form.Instance?.CampaignView;
+            if (view == null) return;
+
+            view.tabPage14.Text = blue ? "OOB Blue ⚠" : "OOB Blue";
+            view.tabPage15.Text = red ? "OOB Red ⚠" : "OOB Red";
+        }
+
         public static void LoadGridStatic(DataGridView grid, List<Squad> squads, string side, string state)
         {
+            RefreshDuplicateState(squads);
+
+            LoadoutAlerts.RefreshSquads(grid, squads, _campaignContext);
 
             var filtered = squads
                 .Where(s => s.SideString == side && s.FolderFile == state)
@@ -606,7 +978,7 @@ namespace DCE_Manager
                 DataPropertyName = "Type",
                 Width = 80
             });
-            
+
             grid.Columns.Add(new DataGridViewTextBoxColumn()
             {
                 HeaderText = "Base",
@@ -636,7 +1008,7 @@ namespace DCE_Manager
 
                 column.ReadOnly = !editable;
             }
-
+            Campaign_Edit_Grid_Sort.Attach(grid);
         }
 
         //méthode
@@ -826,8 +1198,8 @@ namespace DCE_Manager
             }
 
         }
-       
-      
+
+
 
         //méthode
         private void Grid_CurrentCellDirtyStateChanged(object sender, EventArgs e)
@@ -840,9 +1212,23 @@ namespace DCE_Manager
             }
         }
 
+        // Vrai pendant le traitement d'un clic sur Player : empêche que le traitement relance l'évènement (scintillement)
+        private bool _playerChanging;
+
+        // Seule la colonne Player a changé : on redessine les deux grilles, on ne les reconstruit pas.
+        // Pourquoi : RefreshGrids() reconstruit colonnes et données des deux grilles (lent, et ça scintille).
+        private void RepaintOobGrids()
+        {
+            Main_Form.Instance.CampaignView.DataGridViewBlue.Invalidate();
+            Main_Form.Instance.CampaignView.DataGridViewRed.Invalidate();
+        }
+
         //méthode
         private void Grid_CellValueChanged(object sender, DataGridViewCellEventArgs e)
         {
+            if (_playerChanging)
+                return;
+
             if (e.RowIndex < 0)
                 return;
 
@@ -872,64 +1258,72 @@ namespace DCE_Manager
             if (selectedSquad == null)
                 return;
 
-            // 🔒 Empêche suppression du dernier Player
-            if (!selectedSquad.Player)
-            {
-                bool anotherPlayerExists = CurrentCampaignSquads.Any(cs =>
-                    (cs.Active != selectedSquad && cs.Active.Player) ||
-                    (cs.Init != selectedSquad && cs.Init.Player)
-                );
+            _playerChanging = true;
 
-                if (!anotherPlayerExists)
+            try
+            {
+                // 🔒 Empêche suppression du dernier Player
+                if (!selectedSquad.Player)
                 {
-                    MessageBox.Show(
-                        "You must select another Player squad first.",
-                        "Player required",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Information
+                    bool anotherPlayerExists = CurrentCampaignSquads.Any(cs =>
+                        (cs.Active != selectedSquad && cs.Active.Player) ||
+                        (cs.Init != selectedSquad && cs.Init.Player)
                     );
 
-                    selectedSquad.Player = true;
-                    grid.Refresh();
+                    if (!anotherPlayerExists)
+                    {
+                        MessageBox.Show(
+                            "You must select another Player squad first.",
+                            "Player required",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Information
+                        );
+
+                        selectedSquad.Player = true;
+                        grid.Refresh();
+                        return;
+                    }
+
                     return;
                 }
 
-                return;
-            }
+                // colonne Player
+                if (grid.Columns[e.ColumnIndex].Name != "PlayerColumn")
+                    return;
 
-            // colonne Player
-            if (grid.Columns[e.ColumnIndex].Name != "PlayerColumn")
-                return;
+                selectedSquad = grid.Rows[e.RowIndex].DataBoundItem as Squad;
 
-            selectedSquad = grid.Rows[e.RowIndex].DataBoundItem as Squad;
+                if (selectedSquad == null)
+                    return;
 
-            if (selectedSquad == null)
-                return;
-
-            // uniquement si on coche
-            if (selectedSquad.Player)
-            {
-                SetSinglePlayerSquad(selectedSquad);
-            }
-            else
-            {
-                // protection dernier player (optionnel, tu peux garder ton code actuel)
-                bool anotherPlayerExists = CurrentCampaignSquads.Any(cs =>
-                    (cs.Init != selectedSquad && cs.Init.Player) ||
-                    (cs.Active != selectedSquad && cs.Active.Player)
-                );
-
-                if (!anotherPlayerExists)
+                // uniquement si on coche
+                if (selectedSquad.Player)
                 {
-                    MessageBox.Show("You must select another Player squad first.");
-                    selectedSquad.Player = true;
-                    grid.Refresh();
+                    SetSinglePlayerSquad(selectedSquad, false);
                 }
-            }
+                else
+                {
+                    // protection dernier player (optionnel, tu peux garder ton code actuel)
+                    bool anotherPlayerExists = CurrentCampaignSquads.Any(cs =>
+                        (cs.Init != selectedSquad && cs.Init.Player) ||
+                        (cs.Active != selectedSquad && cs.Active.Player)
+                    );
 
-            // refresh
-            _campGridLft.RefreshGrids();
-           
+                    if (!anotherPlayerExists)
+                    {
+                        MessageBox.Show("You must select another Player squad first.");
+                        selectedSquad.Player = true;
+                        grid.Refresh();
+                    }
+                }
+
+                // redessine (sans reconstruire les grilles)
+                RepaintOobGrids();
+            }
+            finally
+            {
+                _playerChanging = false;
+            }
         }
         //méthode
         // ⚡ Méthode pour désactiver la case Player pour les avions non jouables
@@ -961,13 +1355,30 @@ namespace DCE_Manager
                 }
             }
 
-            grid.Refresh(); // force le rendu
+            grid.Invalidate(); // demande le redessin (Refresh() forçait un dessin immédiat à chaque évènement : scintillement)
         }
 
         private void Grid_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
         {
             var grid = sender as DataGridView;
             if (grid == null || e.RowIndex < 0 || e.ColumnIndex < 0) return;
+
+            // Squad en défaut (famille encore en doublon) : toute la ligne est colorée,
+            // avec une infobulle qui explique pourquoi. Voir IsBugSquad / RefreshDuplicateState.
+            Squad rowSquad = grid.Rows[e.RowIndex].DataBoundItem as Squad;
+
+            if (IsBugSquad(rowSquad))
+            {
+                e.CellStyle.BackColor = Color.FromArgb(255, 232, 190);
+                e.CellStyle.SelectionBackColor = Color.FromArgb(255, 205, 130);
+                e.CellStyle.SelectionForeColor = Color.Black;
+
+                grid.Rows[e.RowIndex].Cells[e.ColumnIndex].ToolTipText =
+                    Parser_OobAir.IsDoublonName(rowSquad.Name)
+                    ? "Several squads had the same name, so they were renamed DOUBLON-... "
+                      + "Give each one a real name (remove DOUBLON-), then click Save."
+                    : "Another squad has the same name. DCE needs unique names. Rename one of them.";
+            }
 
             // colonne Player
             if (grid.Columns[e.ColumnIndex].Name != "PlayerColumn")
@@ -998,30 +1409,6 @@ namespace DCE_Manager
             e.ThrowException = false;
         }
 
-        //private void Grid_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
-        //{
-        //    var grid = sender as DataGridView;
-
-        //    // colonne Player
-        //    //if (e.ColumnIndex != 1 || e.RowIndex < 0)
-        //    if (grid.Columns[e.ColumnIndex].Name != "PlayerColumn" || e.RowIndex < 0)
-        //        return;
-
-        //    var squad = grid.Rows[e.RowIndex].DataBoundItem as Squad;
-        //    if (squad == null)
-        //        return;
-
-        //    bool playable = _campaignContext.LuaData.PlayableAircraft.Contains(squad.Type);
-
-        //    if (!playable)
-        //    {
-        //        grid.Rows[e.RowIndex].Cells[e.ColumnIndex].ReadOnly = true;
-        //        grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Style.ForeColor =
-        //            grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Style.BackColor;
-        //        grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Style.SelectionForeColor =
-        //            grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Style.SelectionBackColor;
-        //    }
-        //}
 
         // 🔧 Nettoie les events pour éviter les duplications
         // Pourquoi : sinon les anciennes instances restent abonnées aux grids du Main_Form
@@ -1056,7 +1443,8 @@ namespace DCE_Manager
 
         // Garantit qu'il n'y a qu'un seul squad Player dans la campagne
         // Pourquoi : centraliser toute la logique (Init + Active)
-        public void SetSinglePlayerSquad(Squad selectedSquad)
+        // refresh = false : l'appelant s'occupe lui-même de redessiner (clic sur la case Player de la grille)
+        public void SetSinglePlayerSquad(Squad selectedSquad, bool refresh = true)
         {
             if (selectedSquad == null)
                 return;
@@ -1073,11 +1461,12 @@ namespace DCE_Manager
             // Active uniquement celui sélectionné
             selectedSquad.Player = true;
 
-            _campGridLft.RefreshGrids();
+            if (refresh)
+                _campGridLft.RefreshGrids();
         }
 
 
-        public void modifiedCampaign(string pathFile, string pathFileBackup, string folderName)
+        public void modifiedCampaign(string pathFile, string pathFileBackup, string folderName, bool showMessage = true)
         {
             //sauvegarde la fichier oob_air_init pour éviter de l'écraser et le réutiliser si pb
             if (pathFileBackup != null && !File.Exists(pathFileBackup))
@@ -1120,7 +1509,10 @@ namespace DCE_Manager
             // REF: FormMain - remplacer modifiedCampaign
             Saver_Campaign.Save(pathFile, pathFileBackup, folderName);
 
-            MessageBox.Show("Changes saved.", "Report");
+            if (folderName == "Init") CampaignExporter.AutoWriteDownloadList(ParamCampaignSelected.NameCampaign);
+
+            if (showMessage)
+                MessageBox.Show("Changes saved.", "Report");
         }
 
         // Sauve les priorités des Targets modifiées dans le fichier Lua correspondant
@@ -1176,23 +1568,37 @@ namespace DCE_Manager
 
             FormUtils.LogRegister("buttonSaveChgtCampaign_Click pathFile: " + pathFile + ", pathFileBackup: " + pathFileBackup + ", FolderName: " + FolderName);
 
-            modifiedCampaign(pathFile, pathFileBackup, FolderName);
+            // Le backup est celui du fichier Init : on ne l'utilise jamais pour sauver Active
+            modifiedCampaign(pathFile, FolderName == "Init" ? pathFileBackup : null, FolderName);
 
-            // Recherche le squad actuellement marqué Player = true
-            string newType = null;
-
-            foreach (var squad in _form1.currentSquads)
+            // Des noms de squads ont changé (doublons renommés, ou renommage dans l'éditeur) :
+            // l'autre fichier doit suivre, sinon Init et Active n'auraient plus les mêmes noms.
+            if (Parser_OobAir.NamesTouched)
             {
-                if (squad.Player)
-                {
-                    newType = squad.Type;
-                    break;
-                }
+                string otherFolder = FolderName == "Init" ? "Active" : "Init";
+                string otherFile = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + ParamCampaignSelected.NameCampaign
+                    + (otherFolder == "Init" ? @"\Init\oob_air_init.lua" : @"\Active\oob_air.lua");
+
+                if (File.Exists(otherFile))
+                    modifiedCampaign(otherFile, otherFolder == "Init" ? pathFileBackup : null, otherFolder, false);
+
+                Parser_OobAir.NamesTouched = false;
             }
 
+            // Recherche le squad actuellement marqué Player = true
+            Squad playerSquad = _form1.currentSquads.FirstOrDefault(s => s.Player);
+
             // Si aucun squad player trouvé, on ne fait rien
-            if (!string.IsNullOrEmpty(newType))
+            if (playerSquad != null && !string.IsNullOrEmpty(playerSquad.Type))
             {
+                string newType = playerSquad.Type;
+
+                // Planescreen du type ET du pays (voir CampaignGridLeft.FindPlaneScreen), recopié tout de suite sur l'image de la campagne
+                string imagePath = CampaignGridLeft.FindPlaneScreen(ParamCampaignSelected.NameCampaign, newType, playerSquad.Country,
+                    _form1.currentSquads.Select(s => s.Country));
+
+                _campGridLft.ApplyPlaneScreen(ParamCampaignSelected.NameCampaign, imagePath, true);
+
                 for (int i = 0; i < _form1.dataGridViewCampaigns.Rows.Count; i++)
                 {
                     string rowName = _form1.dataGridViewCampaigns.Rows[i].Cells["Name"].Value?.ToString();
@@ -1202,15 +1608,8 @@ namespace DCE_Manager
                         // Met à jour la colonne Aircraft
                         _form1.dataGridViewCampaigns.Rows[i].Cells["Aircraft"].Value = newType;
 
-                        // Met à jour aussi l'image si elle dépend du type
-                        string imagePath = Path.Combine(
-                            ParamConf.PATH_SavedGames_DCS,
-                            "Mods", "tech", "DCE", "Missions", "Campaigns",
-                            ParamCampaignSelected.NameCampaign,
-                            "Images",
-                            "planescreen_" + newType + ".png");
-
-                        if (File.Exists(imagePath))
+                        // Met à jour aussi l'image si un planescreen convient
+                        if (imagePath != null)
                         {
                             using (var temp = Image.FromFile(imagePath))
                             {
@@ -1276,7 +1675,7 @@ namespace DCE_Manager
             // Remplacez l'appel statique CampaignEdit.LoadSquads(); par un appel sur l'instance CurrentCampaignEdit
             if (this != null)
             {
-                this.LoadSquads();
+                this.LoadSquads(false);
             }
 
 
@@ -1286,4 +1685,3 @@ namespace DCE_Manager
 
     }
 }
-
