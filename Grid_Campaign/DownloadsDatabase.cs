@@ -10,10 +10,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Windows.Forms;
+using DCE_Manager.Parameters;
 using DCE_Manager.Utils;
 
 namespace DCE_Manager
@@ -599,6 +602,225 @@ namespace DCE_Manager
                 FormUtils.LogRegister("ModsDatabase | import impossible : " + path + " : " + ex.Message);
                 return "This file could not be read:\r\n" + ex.Message;
             }
+        }
+    }
+
+    // Bouton "Folder" des 4 onglets (Check / Get, Liveries / Mods) : ouvre l'Explorateur sur le dossier d'une livree ou d'un mod.
+    // Lecture seule : on n'ecrit jamais dans DCS. Si le dossier n'existe pas, on ouvre le plus proche dossier parent qui existe.
+    // Cherche dans Saved Games ET dans le dossier d'installation de DCS.
+    internal static class FolderOpener
+    {
+        private static ToolTip _tip;       // cree a la premiere bulle seulement
+
+        private static string Saved { get { return (ParamConf.PATH_SavedGames_DCS ?? "").Trim().Trim('"').TrimEnd('\\', '/'); } }
+        private static string Dcs { get { return (ParamConf.PATH_DCS_Root ?? "").Trim().Trim('"').TrimEnd('\\', '/'); } }
+
+        private static List<string> SubDirs(string path)
+        {
+            try
+            {
+                if (path != "" && Directory.Exists(path))
+                    return Directory.GetDirectories(path).ToList();
+            }
+            catch (Exception)
+            {
+            }
+
+            return new List<string>();
+        }
+
+        // Premier dossier existant en remontant : "A\B\C" absent -> "A\B" -> "A" ; "" si rien n'existe
+        public static string Climb(string path)
+        {
+            path = (path ?? "").Trim();
+
+            while (path != "")
+            {
+                if (Directory.Exists(path))
+                    return path;
+
+                string parent;
+
+                try
+                {
+                    parent = Path.GetDirectoryName(path);
+                }
+                catch (Exception)
+                {
+                    return "";
+                }
+
+                if (string.IsNullOrEmpty(parent) || parent == path)
+                    return "";
+
+                path = parent;
+            }
+
+            return "";
+        }
+
+        // Les dossiers "livrees de cet aeronef" connus : Saved Games, puis le dossier de DCS
+        private static List<string> AircraftDirs(string folder)
+        {
+            var list = new List<string>();
+
+            if (Saved != "")
+            {
+                list.Add(Path.Combine(Saved, "Liveries", folder));
+
+                foreach (string mod in SubDirs(Path.Combine(Saved, @"Mods\aircraft")))
+                    list.Add(Path.Combine(mod, "Liveries", folder));
+            }
+
+            if (Dcs != "")
+            {
+                list.Add(Path.Combine(Dcs, @"Bazar\Liveries", folder));
+
+                foreach (string mod in SubDirs(Path.Combine(Dcs, @"CoreMods\aircraft")))
+                    list.Add(Path.Combine(mod, "Liveries", folder));
+
+                foreach (string mod in SubDirs(Path.Combine(Dcs, @"Mods\aircraft")))
+                    list.Add(Path.Combine(mod, "Liveries", folder));
+            }
+
+            return list;
+        }
+
+        // Une livree : son dossier (ou son .zip, selectionne dans l'Explorateur). Rend "" si c'est le bon dossier, sinon un texte d'explication.
+        public static string OpenLivery(string folder, string name, string knownPath)
+        {
+            folder = (folder ?? "").Trim();
+            name = (name ?? "").Trim();
+            knownPath = (knownPath ?? "").Trim();
+
+            if (knownPath != "" && (Directory.Exists(knownPath) || File.Exists(knownPath)))
+                return Launch(knownPath, "");
+
+            List<string> dirs = folder != "" ? AircraftDirs(folder) : new List<string>();
+
+            if (name != "")
+            {
+                foreach (string d in dirs)
+                {
+                    if (Directory.Exists(Path.Combine(d, name)))
+                        return Launch(Path.Combine(d, name), "");
+
+                    if (File.Exists(Path.Combine(d, name + ".zip")))
+                        return Launch(Path.Combine(d, name + ".zip"), "");
+                }
+            }
+
+            string note = "This livery is not installed: opening the nearest folder.";
+
+            foreach (string d in dirs)
+                if (Directory.Exists(d))
+                    return Launch(d, note);
+
+            string near = knownPath != "" ? Climb(knownPath) : "";
+
+            if (near != "")
+                return Launch(near, note);
+
+            if (Saved != "" && Directory.Exists(Path.Combine(Saved, "Liveries")))
+                return Launch(Path.Combine(Saved, "Liveries"), note);
+
+            return Launch(Climb(Path.Combine(Saved, "Liveries")), note);
+        }
+
+        // Un mod : Saved Games\Mods\aircraft (ou tech), puis le dossier de DCS (Mods, CoreMods)
+        public static string OpenMod(string module, string pluginId)
+        {
+            var names = new List<string>();
+
+            if ((module ?? "").Trim() != "")
+                names.Add(module.Trim());
+
+            if ((pluginId ?? "").Trim() != "" && !names.Contains(pluginId.Trim(), StringComparer.OrdinalIgnoreCase))
+                names.Add(pluginId.Trim());
+
+            var roots = new List<string>();
+
+            if (Saved != "")
+            {
+                roots.Add(Path.Combine(Saved, @"Mods\aircraft"));
+                roots.Add(Path.Combine(Saved, @"Mods\tech"));
+            }
+
+            if (Dcs != "")
+            {
+                roots.Add(Path.Combine(Dcs, @"Mods\aircraft"));
+                roots.Add(Path.Combine(Dcs, @"CoreMods\aircraft"));
+                roots.Add(Path.Combine(Dcs, @"Mods\tech"));
+                roots.Add(Path.Combine(Dcs, @"CoreMods\tech"));
+            }
+
+            foreach (string n in names)
+                foreach (string r in roots)
+                    if (Directory.Exists(Path.Combine(r, n)))
+                        return Launch(Path.Combine(r, n), "");
+
+            return OpenModsParent("This mod is not installed: opening the nearest folder.");
+        }
+
+        // Le dossier parent des mods d'aeronef (ligne d'un pack replie, ou mod absent)
+        public static string OpenModsParent()
+        {
+            return OpenModsParent("");
+        }
+
+        private static string OpenModsParent(string note)
+        {
+            var parents = new List<string>();
+
+            if (Saved != "")
+            {
+                parents.Add(Path.Combine(Saved, @"Mods\aircraft"));
+                parents.Add(Path.Combine(Saved, "Mods"));
+            }
+
+            if (Dcs != "")
+            {
+                parents.Add(Path.Combine(Dcs, @"Mods\aircraft"));
+                parents.Add(Path.Combine(Dcs, "Mods"));
+            }
+
+            foreach (string p in parents)
+                if (Directory.Exists(p))
+                    return Launch(p, note);
+
+            return Launch(Climb(Saved), note);
+        }
+
+        // Ouvre l'Explorateur ; un fichier (.zip) est selectionne dans son dossier
+        private static string Launch(string path, string note)
+        {
+            if (string.IsNullOrEmpty(path))
+                return "No folder found. Check the DCS paths in the Install tab.";
+
+            try
+            {
+                string args = File.Exists(path) ? "/select,\"" + path + "\"" : "\"" + path + "\"";
+                Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = args, UseShellExecute = false });
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("FolderOpener | ouverture impossible : " + path + " : " + ex.Message);
+                return "The folder could not be opened.";
+            }
+
+            return note;
+        }
+
+        // Petite bulle pres de la souris (3 secondes), seulement s'il y a quelque chose a dire
+        public static void Hint(Control where, string text)
+        {
+            if (string.IsNullOrEmpty(text) || where == null || where.IsDisposed)
+                return;
+
+            if (_tip == null)
+                _tip = new ToolTip();
+
+            _tip.Show(text, where, where.PointToClient(Cursor.Position), 3500);
         }
     }
 }

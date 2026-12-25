@@ -252,6 +252,82 @@ namespace DCE_Manager
             }
         }
 
+        // ---- Variable de campL a trois valeurs : false (aucune), true (joueurs / clients), "all" (tous les avions) ----
+
+        // Rend "false", "true" ou "all". null = pas de camp_status.lua ou pas de cle (a traiter comme "false").
+        // Toute autre valeur (texte inconnu, nombre...) est rendue "false" : DCE_InGame ne trace rien dans ce cas.
+        public static string ReadCampValue(string miz, string key, out bool hasFile)
+        {
+            hasFile = false;
+            try
+            {
+                if (string.IsNullOrEmpty(miz) || !File.Exists(miz)) return null;
+                using (ZipArchive zip = ZipFile.OpenRead(miz))
+                {
+                    ZipArchiveEntry entry = FindCampStatus(zip);
+                    if (entry == null) return null;
+                    hasFile = true;
+                    string text;
+                    using (var sr = new StreamReader(entry.Open(), Encoding.UTF8)) text = sr.ReadToEnd();
+                    int vs, ve, ins;
+                    if (!FindCampLKey(text, key, out vs, out ve, out ins)) return null;
+                    string raw = text.Substring(vs, CampValueEnd(text, vs, ve) - vs).Trim();
+                    if (raw == "true") return "true";
+                    if (raw == "\"all\"" || raw == "'all'") return "all";
+                    return "false";
+                }
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("Map_MissionStats | ReadCampValue " + key + " | " + ex.Message);
+                return null;
+            }
+        }
+
+        // value = "false", "true" ou "all" (ecrit sans guillemets, sauf "all")
+        public static bool WriteCampValue(string miz, string key, string value)
+        {
+            string val = value == "all" ? "\"all\"" : (value == "true" ? "true" : "false");
+            try
+            {
+                using (var fs = new FileStream(miz, FileMode.Open, FileAccess.ReadWrite))
+                using (var zip = new ZipArchive(fs, ZipArchiveMode.Update))
+                {
+                    ZipArchiveEntry entry = FindCampStatus(zip);
+                    if (entry == null) return false;
+                    string name = entry.FullName, text;
+                    using (var sr = new StreamReader(entry.Open(), Encoding.UTF8)) text = sr.ReadToEnd();
+
+                    int vs, ve, ins;
+                    if (FindCampLKey(text, key, out vs, out ve, out ins)) text = text.Substring(0, vs) + val + text.Substring(CampValueEnd(text, vs, ve));
+                    else if (ins >= 0) text = text.Insert(ins, (text.Contains("\r\n") ? "\r\n" : "\n") + "\t[\"" + key + "\"] = " + val + ",");
+                    else return false;
+
+                    entry.Delete();
+                    ZipArchiveEntry created = zip.CreateEntry(name);
+                    using (var sw = new StreamWriter(created.Open(), new UTF8Encoding(false))) sw.Write(text);
+                }
+                FormUtils.LogRegister("Map_MissionStats | " + key + " = " + val + " written in camp_status.lua of " + Path.GetFileName(miz));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("Map_MissionStats | WriteCampValue " + key + " | " + ex.Message);
+                return false;
+            }
+        }
+
+        // FindCampLKey s'arrete devant un texte entre guillemets (sa valeur est alors vide) : on va jusqu'au guillemet qui ferme
+        private static int CampValueEnd(string text, int vs, int ve)
+        {
+            if (ve > vs || vs < 0 || vs >= text.Length) return ve;
+            char q = text[vs];
+            if (q != '"' && q != '\'') return ve;
+            int i = vs + 1;
+            while (i < text.Length && text[i] != q && text[i] != '\n') { if (text[i] == '\\') i++; i++; }
+            return i < text.Length && text[i] == q ? i + 1 : ve;
+        }
+
         // Écrit (ou remplace) ["dcem_stats"] dans la table campL du camp_status.lua du .miz. Appelé par la fenêtre ScriptsMod.
         // Seul ce fichier du zip est réécrit ; la mission elle-même n'est pas touchée.
         public static bool WritePrune(string miz, int pruned, int kept, int planesBefore, int planesAfter, int helisBefore, int helisAfter)

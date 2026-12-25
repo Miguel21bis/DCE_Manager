@@ -296,6 +296,19 @@ namespace DCE_Manager
             // Que la mission ait été générée ou que l'utilisateur ait fermé en cours de route,
             // on rafraîchit la liste (nombre de missions, bouton Skip, icône Debriefing... peuvent avoir changé).
             await LoadCampaignsAsync(selectCampaignName: campaignName);
+
+            // Le rechargement ramene la droite sur l'accueil : on rouvre la campagne, comme au clic sur sa ligne
+            DataGridViewRow row = _mainForm.dataGridViewCampaigns.Rows.Cast<DataGridViewRow>()
+                .FirstOrDefault(r => string.Equals(r.Cells["Name"].Value?.ToString(), campaignName, StringComparison.OrdinalIgnoreCase));
+
+            if (row != null && File.Exists(Path.Combine(folderPath, "Init", "oob_air_init.lua")))
+            {
+                int nbMission;
+                int.TryParse(row.Cells["Missions"].Value?.ToString(), out nbMission);
+
+                Main_Form.Instance.CampaignView.ApplyOobMode(campaignName, nbMission);
+                CampaignEdit1(null, null, folderPath + "\\" + campaignName, campaignName);
+            }
         }
 
         // ---- Mission de test (clic droit sur ▶ > Launch options > Test mission) ----

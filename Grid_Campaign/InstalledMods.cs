@@ -7,6 +7,7 @@
 //       2. Name = '...' dans les fichiers que entry.lua charge avec dofile (et ceux-ci, de proche en proche)
 //       3. sinon Name = '...' dans tous les .lua du mod (sauf Liveries, Textures, Shapes, Skins, Sounds, Missions)
 //   - le premier argument de declare_plugin ne sert PAS a trouver un aeronef (il sert aux mods tech)
+//   - TagOfType : [VWV] / [VSN] au debut du DisplayName d'un type (etiquette de la grille OOB quand le type n'a pas de prefixe)
 //   - un fichier inchange (chemin + date + taille) n'est pas relu : le premier scan est le plus long
 //   - aucune fonction ne leve d'erreur : un fichier illisible est simplement ignore
 
@@ -50,7 +51,7 @@ namespace DCE_Manager
 
         private static readonly string[] SkippedFolders = { "Liveries", "Textures", "Shapes", "Skins", "Sounds", "Missions" };
 
-        private static readonly Regex NameRx = new Regex("(?<![A-Za-z0-9_.])Name\\s*=\\s*(?:\"([^\"\\r\\n]*)\"|'([^'\\r\\n]*)')", RegexOptions.Compiled);
+        private static readonly Regex NameRx = new Regex("(?<![A-Za-z0-9_.])(?:[A-Za-z_][A-Za-z0-9_]*\\.)?Name\\s*=\\s*(?:\"([^\"\\r\\n]*)\"|'([^'\\r\\n]*)')", RegexOptions.Compiled);
         private static readonly Regex FlyableRx = new Regex("\\bmake_flyable\\s*\\(\\s*(?:\"([^\"\\r\\n]*)\"|'([^'\\r\\n]*)')", RegexOptions.Compiled);
         private static readonly Regex DofileRx = new Regex("\\bdofile\\s*\\(\\s*(?:current_mod_path\\s*\\.\\.\\s*)?(?:\"([^\"\\r\\n]*\\.lua)\"|'([^'\\r\\n]*\\.lua)')\\s*\\)", RegexOptions.Compiled);
         private static readonly Regex DeclareRx = new Regex("\\bdeclare_plugin\\s*\\(\\s*(?:\"([^\"\\r\\n]*)\"|'([^'\\r\\n]*)'|([A-Za-z_][A-Za-z0-9_]*))", RegexOptions.Compiled);
@@ -62,6 +63,9 @@ namespace DCE_Manager
         private static readonly Regex InfoRx = new Regex("(?<![A-Za-z0-9_.])info\\s*=\\s*(?:_\\(\\s*)?(?:\"([^\"\\r\\n]*)\"|'([^'\\r\\n]*)')", RegexOptions.Compiled);
         private static readonly Regex DisplayRx = new Regex("(?<![A-Za-z0-9_.])displayName\\s*=\\s*(?:_\\(\\s*)?(?:\"([^\"\\r\\n]*)\"|'([^'\\r\\n]*)')", RegexOptions.Compiled);
 
+        // DisplayName = _("[VWV] UH-2B Seasprite")  ou  x.DisplayName = _('[VSN] F-4C') : l'etiquette au debut du nom affiche
+        private static readonly Regex TagRx = new Regex("(?<![A-Za-z0-9_])DisplayName\\s*=\\s*(?:_\\(\\s*)?(?:\"\\s*\\[(VWV|VSN)\\]|'\\s*\\[(VWV|VSN)\\])", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
         // Ce qu'on retient d'un .lua
         private class LuaFile
         {
@@ -70,6 +74,7 @@ namespace DCE_Manager
             public HashSet<string> Names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public List<string> Dofiles = new List<string>();
             public List<string> Flyable = new List<string>();
+            public string Tag = "";         // "VWV" ou "VSN" si un DisplayName du fichier commence par [VWV] / [VSN]
             public string Text = "";        // texte sans commentaires, garde seulement pour entry.lua (voir ReadEntry)
         }
 
@@ -290,6 +295,56 @@ namespace DCE_Manager
             }
         }
 
+        // Etiquette "VWV" / "VSN" ecrite au debut du DisplayName d'un type :  DisplayName = _("[VWV] UH-2B Seasprite")
+        // On suit seulement entry.lua et ses dofile (peu de fichiers, gardes en memoire). "" si rien trouve.
+        public static string TagOfType(string modDir, string type)
+        {
+            try
+            {
+                string entry = Path.Combine(modDir, "entry.lua");
+
+                if (!File.Exists(entry))
+                    return "";
+
+                return TagFollow(entry, modDir, type, new HashSet<string>(StringComparer.OrdinalIgnoreCase), 0) ?? "";
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("InstalledMods | etiquette non lue : " + modDir + " : " + ex.Message);
+                return "";
+            }
+        }
+
+        // null = type pas trouve dans ce fichier ni ceux qu'il charge ; "" = trouve, sans etiquette
+        private static string TagFollow(string file, string modDir, string type, HashSet<string> seen, int depth)
+        {
+            if (depth > MaxDepth || !seen.Add(file))
+                return null;
+
+            LuaFile lf = ReadLua(file, false);
+
+            if (lf == null)
+                return null;
+
+            if (lf.Names.Contains(type))
+                return lf.Tag;
+
+            foreach (string rel in lf.Dofiles)
+            {
+                string target = Path.Combine(modDir, rel.TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar));
+
+                if (!File.Exists(target))
+                    continue;
+
+                string tag = TagFollow(target, modDir, type, seen, depth + 1);
+
+                if (tag != null)
+                    return tag;
+            }
+
+            return null;
+        }
+
         // Plusieurs mods donnent le meme type (ancienne et nouvelle version) : on garde la version la plus haute
         public static InstalledMod Pick(List<AircraftHit> forOneType, out string note)
         {
@@ -370,6 +425,9 @@ namespace DCE_Manager
                                 lf.Names.Add(name);
                         }
 
+                    if (text.IndexOf("DisplayName", StringComparison.Ordinal) >= 0)
+                        lf.Tag = Pick(TagRx.Match(text)).ToUpper();
+
                     foreach (Match m in FlyableRx.Matches(text))
                     {
                         string name = Pick(m);
@@ -377,17 +435,6 @@ namespace DCE_Manager
                         if (name != "")
                             lf.Flyable.Add(name);
                     }
-
-                    // make_flyable(variable, ...) avec  local variable = 'nom'  (ex. A-7E-Corsair-II)
-                    if (text.IndexOf("make_flyable", StringComparison.Ordinal) >= 0)
-                        foreach (Match m in Regex.Matches(text, "\\bmake_flyable\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*,"))
-                        {
-                            Match assign = Regex.Match(text, "(?<![A-Za-z0-9_.])" + Regex.Escape(m.Groups[1].Value) + "\\s*=\\s*(?:\"([^\"\\r\\n]*)\"|'([^'\\r\\n]*)')");
-                            string name = Pick(assign);
-
-                            if (name != "" && !lf.Flyable.Contains(name))
-                                lf.Flyable.Add(name);
-                        }
 
                     foreach (Match m in DofileRx.Matches(text))
                         lf.Dofiles.Add(Pick(m));

@@ -367,6 +367,31 @@ namespace DCE_Manager
             }
         }
 
+        // Clic droit sur le nom d'une campagne : petit menu "Rename campaign...". Remplace l'ancienne colonne ✏.
+        // Le menu s'ouvre des l'appui du bouton et capte la souris : la grille ne recoit donc ni CellClick ni
+        // CellMouseClick pour ce clic droit (le panneau de droite ne s'ouvre pas).
+        private void GridCampaigns_Name_CellMouseDown(object sender, DataGridViewCellMouseEventArgs e)
+        {
+            var grid = _mainForm.dataGridViewCampaigns;
+
+            if (e.Button != MouseButtons.Right || e.RowIndex < 0 || e.ColumnIndex < 0 || grid.Columns[e.ColumnIndex].Name != "Name")
+                return;
+
+            var row = grid.Rows[e.RowIndex];
+            string name = row.Cells["Name"].Value?.ToString();
+
+            // memes regles qu'avant : pas sur la ligne corbeille, ni sur une ligne "probleme" (incomplete / orpheline)
+            if (DeleteSelectedRowTag.Equals(row.Tag) || string.IsNullOrEmpty(name) || _incompleteOrOrphanNames.Contains(name))
+                return;
+
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Rename campaign...", null, async (s, args) => await RenameCampaignAsync(name));
+            menu.Closed += (s, args) => grid.BeginInvoke(new Action(menu.Dispose));
+
+            Point p = grid.PointToClient(Cursor.Position);
+            menu.Show(grid, new Point(p.X + 2, p.Y + 2));   // decale de 2 px : le relachement du bouton ne tombe pas sur l'entree
+        }
+
         // Renomme la campagne : dossier, .miz, .cmp, .png + contenus qui portent le nom.
         private async Task RenameCampaignAsync(string oldName)
         {

@@ -35,6 +35,7 @@ namespace DCE_Manager.UserControls
         private const string ColSquads = "colSquads";
         private const string ColInstalled = "colInstalled";
         private const string ColTest = "colTest";
+        private const string ColFolder = "colFolder";
         private const string ColNotes = "colNotes";
         private const string ColSize = "colSize";
         private const string ColStatus = "colStatus";
@@ -110,6 +111,11 @@ namespace DCE_Manager.UserControls
             {
                 Name = ColTest, HeaderText = "", Width = 50,
                 ToolTipText = "Opens the link in your browser, to check it."
+            });
+            grid.Columns.Add(new DataGridViewButtonColumn
+            {
+                Name = ColFolder, HeaderText = "", Width = 55,
+                ToolTipText = "Opens the folder of this livery in Windows Explorer (the parent folder if it is not installed)."
             });
             AddText(ColNotes, "Notes", 140, false);
             AddText(ColResult, "Result", 340, true);
@@ -269,6 +275,7 @@ namespace DCE_Manager.UserControls
                 {
                     DataGridViewRow row = grid.Rows[grid.Rows.Add()];
                     row.Tag = l;
+                    row.Cells[ColFolder].Value = "Folder";
 
                     if (l.OnlyActive)
                         ShowActiveRow(row, l);
@@ -572,6 +579,17 @@ namespace DCE_Manager.UserControls
         // Bouton "Test" : ouvre le lien tel qu'il est tape, pour verifier qu'il marche
         private void Grid_CellContentClick(object sender, DataGridViewCellEventArgs e)
         {
+            // bouton "Folder" : le dossier de la livree
+            if (e.RowIndex >= 0 && e.ColumnIndex >= 0 && grid.Columns[e.ColumnIndex].Name == ColFolder)
+            {
+                var one = grid.Rows[e.RowIndex].Tag as ExportLivery;
+
+                if (one != null)
+                    FolderOpener.Hint(grid, FolderOpener.OpenLivery(!string.IsNullOrEmpty(one.Folder) ? one.Folder : one.Type, one.Name, one.Path));
+
+                return;
+            }
+
             if (e.RowIndex < 0 || e.ColumnIndex < 0 || grid.Columns[e.ColumnIndex].Name != ColTest)
                 return;
 
@@ -735,8 +753,7 @@ namespace DCE_Manager.UserControls
 
             // trop d'onglets pour une ligne : Windows les met sur plusieurs rangees, et suit la largeur
             CampaignTab.Multiline = true;
-
-            CampaignTab.Appearance = TabAppearance.FlatButtons;     // les rangees ne tournent plus quand on clique un onglet
+            CampaignTab.Appearance = TabAppearance.FlatButtons;
 
             _exportTab = new TabPage("Check Liveries") { UseVisualStyleBackColor = true };
             _exportView = new ucExportCheck();
@@ -816,24 +833,28 @@ namespace DCE_Manager.UserControls
                 if (main == null)
                     return;
 
-                bool wasWide = main.IsWide;
-                int extra = wasWide ? 0 : MissingWidth();
+                // retour en arriere (mode large, ou separateur deplace a la main) : rien a mesurer
+                bool goingBack = main.IsWide || main.HasManualSplit;
+                int extra = goingBack ? 0 : MissingWidth();
 
                 main.ToggleWideRight(extra);
                 _wideButton.BackColor = main.IsWide ? Color.LightSkyBlue : SystemColors.Control;
 
-                if (!wasWide && !main.IsWide)
-                    _wideTip.Show("This tab already fits.", _wideButton, -120, _wideButton.Height + 2, 2000);
+                if (!goingBack && !main.IsWide)
+                    _wideTip.Show(extra <= 0 ? "This tab already fits." : "The panel cannot be wider.", _wideButton, -120, _wideButton.Height + 2, 2000);
             };
         }
 
-        // Largeur (px) qui manque a la plus large grille de l'onglet ouvert pour tout montrer ; -1 = pas de grille
+        // Largeur (px) qui manque a l'onglet ouvert pour tout montrer (plus large grille, ou texte de Bugs) ; -1 = rien a mesurer
         private int MissingWidth()
         {
             TabPage page = CampaignTab.SelectedTab;
 
             if (page == null)
                 return -1;
+
+            if (page == tabPage12)
+                return MissingTextWidth(page.Controls.OfType<RichTextBox>().FirstOrDefault());
 
             List<DataGridView> grids = AllControls(page).OfType<DataGridView>().Where(g => g.Visible && g.Width > 0).ToList();
 
@@ -866,6 +887,17 @@ namespace DCE_Manager.UserControls
             }
 
             return missing;
+        }
+
+        // Onglet Bugs : largeur qui manque pour voir en entier la ligne la plus longue
+        private static int MissingTextWidth(RichTextBox box)
+        {
+            if (box == null || box.Lines.Length == 0)
+                return -1;
+
+            int longest = box.Lines.Max(line => TextRenderer.MeasureText(line, box.Font).Width);
+
+            return longest + SystemInformation.VerticalScrollBarWidth + 30 - box.ClientSize.Width;
         }
 
         private static IEnumerable<Control> AllControls(Control parent)

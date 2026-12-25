@@ -270,34 +270,61 @@ namespace DCE_Manager
             }
         }
 
-        // Liste les noms de Saved Games\Mods\aircraft : les dossiers des mods, et les dossiers d'avion de leurs Liveries
+        // Noms trouves dans Saved Games\Mods\aircraft : le dossier de chaque mod, et les dossiers d'avion de ses Liveries.
+        // Pour chaque nom, on garde le dossier du mod qui le contient.
+        private static Dictionary<string, string> _modOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static string _modsRoot = "";
         private static bool _modsRead;
+
+        // Etiquette deja calculee pour chaque nom (seulement les noms de mods)
+        private static Dictionary<string, string> _badges = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // Debut du nom d'un dossier de mod : "[VWV] H-2", "vwv_ra5", "VSN_F4B"
+        private static readonly Regex ModFolderTag = new Regex(@"^\[?(VSN|vwv)[\]_\- ]", RegexOptions.IgnoreCase);
 
         public static void ReadModFolders()
         {
-            _modNames.Clear();
-            _modsRead = true;
+            var modOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string root = "";
 
             try
             {
                 string mods = Path.Combine((ParamConf.PATH_SavedGames_DCS ?? "").Trim(), "Mods", "aircraft");
-                if (!Directory.Exists(mods))
-                    return;
 
-                foreach (string mod in Directory.GetDirectories(mods))
+                if (Directory.Exists(mods))
                 {
-                    _modNames.Add(Path.GetFileName(mod));
+                    root = mods;
 
-                    string liveries = Path.Combine(mod, "Liveries");
-                    if (Directory.Exists(liveries))
-                        foreach (string aircraft in Directory.GetDirectories(liveries))
-                            _modNames.Add(Path.GetFileName(aircraft));
+                    foreach (string mod in Directory.GetDirectories(mods))
+                    {
+                        string folder = Path.GetFileName(mod);
+                        Remember(modOf, folder, folder);
+
+                        string liveries = Path.Combine(mod, "Liveries");
+                        if (Directory.Exists(liveries))
+                            foreach (string aircraft in Directory.GetDirectories(liveries))
+                                Remember(modOf, Path.GetFileName(aircraft), folder);
+                    }
                 }
             }
             catch (Exception ex)
             {
                 FormUtils.LogRegister("OOB sort | Mods\\aircraft not read : " + ex.Message);
             }
+
+            _modOf = modOf;
+            _modsRoot = root;
+            _badges = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            _modsRead = true;
+        }
+
+        // Un meme nom dans deux mods : celui dont le dossier a une etiquette VWV / VSN l'emporte
+        private static void Remember(Dictionary<string, string> modOf, string name, string folder)
+        {
+            string old;
+
+            if (!modOf.TryGetValue(name, out old) || (!ModFolderTag.IsMatch(old) && ModFolderTag.IsMatch(folder)))
+                modOf[name] = folder;
         }
 
         // "VWV", "VSN", "M" (autre mod) ou "" ; "name" = type ou dossier de livrées
@@ -315,11 +342,47 @@ namespace DCE_Manager
             if (!_modsRead)
                 ReadModFolders();
 
-            if (_modNames.Contains(name) || (_folders.TryGetValue(name, out var folder) && _modNames.Contains(folder)))
-                return "M";
+            Dictionary<string, string> cache = _badges;
 
-            return "";
+            lock (cache)
+            {
+                string badge;
+
+                if (cache.TryGetValue(name, out badge))
+                    return badge;
+
+                badge = FindBadge(name);
+
+                if (badge != "")
+                    cache[name] = badge;      // seul le cas lent (lecture des fichiers du mod) est vraiment gagne
+
+                return badge;
+            }
         }
+
+        private static string FindBadge(string name)
+        {
+            string folder;
+
+            if (!_modOf.TryGetValue(name, out folder))
+            {
+                string typeFolder;
+
+                if (!_folders.TryGetValue(name, out typeFolder) || !_modOf.TryGetValue(typeFolder, out folder))
+                    return "";
+            }
+
+            // 1. le nom du dossier du mod commence par [VWV] ou [VSN] (ou vwv_ / VSN_)
+            Match tag = ModFolderTag.Match(folder);
+            if (tag.Success)
+                return tag.Groups[1].Value.ToUpper();
+
+            // 2. sinon, [VWV] ou [VSN] au debut du DisplayName du type dans les fichiers du mod
+            string fromName = InstalledMods.TagOfType(Path.Combine(_modsRoot, folder), name);
+
+            return fromName != "" ? fromName : "M";
+        }
+
 
         public static Color BadgeColor(string badge)
         {

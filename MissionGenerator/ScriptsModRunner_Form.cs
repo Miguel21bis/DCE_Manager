@@ -9,7 +9,6 @@ using System.Windows.Forms;
 using DCE_Manager.Parameters;
 using DCE_Manager.Utils;
 using System.Threading.Tasks;
-using System.Runtime.InteropServices;
 
 namespace DCE_Manager
 {
@@ -220,6 +219,9 @@ namespace DCE_Manager
         private readonly List<string> _genModules = new List<string>();
         private bool _genModulesOpen = false;       // on est dans la liste "this mission requires these modules"
 
+        private bool _genMizTried = false;      // les chiffres ont deja ete lus dans le .miz pour cette generation
+        private bool _genPruneOff = false;      // la console a dit "Prune desactive" (PruneAggressiveness = 0)
+
         private void ResetGenStats()
         {
             _genPrunedNb = _genKeptNb = -1;
@@ -227,7 +229,40 @@ namespace DCE_Manager
             _genGroups.Clear();
             _genModules.Clear();
             _genModulesOpen = false;
+            _genMizTried = false;
+            _genPruneOff = false;
         }
+
+        // Hors mode debug la console ne donne pas les groupes / unites : on les compte dans le .miz genere (comme l'encart de la carte).
+        // Une seule lecture par generation. Si la console les a deja donnes (debug), on ne touche a rien.
+        private void LoadGenStatsFromMiz()
+        {
+            if (_genMizTried || _genGroups.Count > 0) return;
+
+            try
+            {
+                if (!MissionFileIsFresh()) return;      // .miz d'une generation precedente : on reessaiera plus tard
+                _genMizTried = true;
+
+                string miz = Map_Drawings.FindMissionSource(_campaignName, true);
+                if (miz == null) return;
+
+                Map_StatsData d = Map_MissionStats.Load(miz);
+                if (d.TotalGroups == 0) return;
+
+                _genGroups["aircraft"] = new[] { d.Plane[0], d.Plane[1] };
+                _genGroups["helicopter"] = new[] { d.Heli[0], d.Heli[1] };
+                _genGroups["ship"] = new[] { d.Ship[0], d.Ship[1] };
+                _genGroups["vehicle"] = new[] { d.Vehicle[0], d.Vehicle[1] };
+                _genGroups["static"] = new[] { d.Static[0], d.Static[1] };
+            }
+            catch (Exception ex)
+            {
+                _genMizTried = true;
+                FormUtils.LogRegister("ScriptsModRunner_Form | LoadGenStatsFromMiz | " + ex.Message);
+            }
+        }
+
         private int _batchWishCount, _batchOptCount, _batchOptRejected;
         // Un même paquet physique (même index Lua) peut apparaître dans plusieurs sections si
         // plusieurs vols demandés partagent le même type d'avion - on le retrouve ici pour
@@ -1307,8 +1342,22 @@ namespace DCE_Manager
                 _genModulesOpen = false;                       // autre texte : la liste est finie
             }
 
+            if (line.IndexOf("Prune desactiv", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                _genPruneOff = true;        // PruneAggressiveness = 0 : DC_Prune ne fait rien
+                return;
+            }
+
             Match m = RegexGenBefore.Match(line);
-            if (m.Success) { _genStatPlaneBefore = int.Parse(m.Groups[2].Value); _genStatHeliBefore = int.Parse(m.Groups[4].Value); return; }
+            if (m.Success)
+            {
+                // debut d'un passage de DC_Prune : on oublie les chiffres du passage precedent (seul le dernier compte)
+                _genPrunedNb = _genKeptNb = -1;
+                _genStatPlaneAfter = _genStatHeliAfter = -1;
+                _genPruneOff = false;
+                _genStatPlaneBefore = int.Parse(m.Groups[2].Value); _genStatHeliBefore = int.Parse(m.Groups[4].Value);
+                return;
+            }
             m = RegexGenAfter.Match(line);
             if (m.Success) { _genStatPlaneAfter = int.Parse(m.Groups[2].Value); _genStatHeliAfter = int.Parse(m.Groups[4].Value); return; }
             m = RegexGenPruned.Match(line);
@@ -1320,6 +1369,7 @@ namespace DCE_Manager
         // Petit tableau posé avant les boutons : rien n'est affiché si le script n'a donné aucun chiffre
         private Control BuildGenStatsPanel()
         {
+            LoadGenStatsFromMiz();      // hors debug : groupes / unites comptes dans le .miz
             if (_genGroups.Count == 0 && _genPrunedNb < 0 && _genModules.Count == 0) return null;
 
             // Pas de Dock dans un conteneur AutoSize (il se réduisait à une boîte vide) : on empile simplement, de haut en bas
@@ -1356,6 +1406,10 @@ namespace DCE_Manager
                 if (_genStatPlaneBefore >= 0 && _genStatPlaneAfter >= 0)
                     txt += "   (static planes " + _genStatPlaneBefore + " > " + _genStatPlaneAfter + ", static helicopters " + _genStatHeliBefore + " > " + _genStatHeliAfter + ")";
                 below.Controls.Add(new Label() { Text = txt, AutoSize = true, Margin = new Padding(2) });
+            }
+            else
+            {
+                below.Controls.Add(new Label() { Text = "DC_Prune: disabled" + (_genPruneOff ? " (PruneAggressiveness = 0)" : " (PruneScript off)"), AutoSize = true, Margin = new Padding(2) });
             }
             if (_genModules.Count > 0)
             {
@@ -1550,13 +1604,49 @@ namespace DCE_Manager
                 Font = new Font(Font.FontFamily, 10F)
             };
             _toolTip.SetToolTip(btnMap, "EVENTS MAP\nShows the kills, ejections and bomb impacts of this mission on the map, with the flight plans. It does not answer the question: you can still choose Yes or No.");
-            btnMap.Click += (s, e) =>
-            {
-                if (_eventsForm != null && !_eventsForm.IsDisposed) { _eventsForm.Activate(); return; }
-                _eventsForm = new Map_Events_Form(_campaignName, eventsFile, false);
-                _eventsForm.Show(this);     // pas modale : le debrief reste utilisable
-            };
+            btnMap.Click += (s, e) => OpenEventsMap(eventsFile);
             CurrentOptionsHost().Controls.Add(btnMap);
+
+            // La carte s'ouvre toute seule, devant ; différé pour que la question soit d'abord affichée
+            BeginInvoke(new Action(() => OpenEventsMap(eventsFile)));
+        }
+
+        // Carte des événements du debrief (non modale, sans propriétaire : un clic sur cette Form la repasse devant).
+        // Sablier jusqu'à ce que la carte soit affichée et prête.
+        private void OpenEventsMap(string eventsFile)
+        {
+            try
+            {
+                if (_eventsForm != null && !_eventsForm.IsDisposed)
+                {
+                    if (_eventsForm.WindowState == FormWindowState.Minimized)
+                        _eventsForm.WindowState = FormWindowState.Normal;
+                    _eventsForm.Activate();
+                    return;
+                }
+
+                UseWaitCursor = true;
+                Cursor.Current = Cursors.WaitCursor;
+
+                var map = new Map_Events_Form(_campaignName, eventsFile, false);
+                _eventsForm = map;
+                map.UseWaitCursor = true;
+                map.FormClosed += (s, e) =>
+                {
+                    if (ReferenceEquals(_eventsForm, map)) _eventsForm = null;
+                    map.Dispose();
+                };
+                map.Shown += (s, e) => EndWaitWhenIdle(map);
+
+                map.Show();
+                map.Activate();
+            }
+            catch (Exception ex)
+            {
+                UseWaitCursor = false;
+                FormUtils.LogRegister("ScriptsModRunner_Form | OpenEventsMap | " + ex);
+                AppendOutputLine("[DCEM] events map could not be opened: " + ex.Message);
+            }
         }
 
         // Referme la vue debrief et redonne la main au panneau de propositions habituel
@@ -2170,7 +2260,7 @@ namespace DCE_Manager
             {
                 if (_scanReliefAsked) ScanReliefCampaign = null;   // scan fait une seule fois : la case se décoche pour la suite
                 WritePruneStatsInMiz();
-                if (!_mapOpenedAtPrompt) OpenMissionMapBehind();        // déjà ouverte à l'écran Accept / Skip : on ne la rouvre pas si on l'a fermée
+                if (!_mapOpenedAtPrompt) OpenMissionMap();        // déjà ouverte à l'écran Accept / Skip : on ne la rouvre pas si on l'a fermée
             }
         }
 
@@ -3152,7 +3242,7 @@ namespace DCE_Manager
                     UpdateStepper(3); // dernière étape : "Confirm" - ce menu (a/s) est final,
                                       // qu'il y ait eu ou non une sélection de packages avant
 
-                    // La carte ne s'ouvre pas toute seule ici (elle s'afficherait derrière) : bouton "Show mission map" dans RebuildQuickOptions
+                    // La carte ne s'ouvre pas toute seule ici : bouton "Show mission map" dans RebuildQuickOptions
                     break;
 
                 case "wargame":
@@ -3166,10 +3256,6 @@ namespace DCE_Manager
                     break;
             }
         }
-
-        [DllImport("user32.dll")]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
-        private const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010;
 
         private Map_UI_Form _missionMap;
         private DateTime _startedAt = DateTime.MinValue;    // heure de lancement du script : sert à savoir si le .miz est celui de cette génération
@@ -3189,11 +3275,10 @@ namespace DCE_Manager
             }
         }
 
-        // Ouvre la carte de mission (non bloquante) juste DERRIÈRE cette Form : on remplace la fenêtre
-        // de la carte dans l'ordre d'empilement, juste sous nous, sans activer la carte.
-        // onlyIfFresh : à l'écran Accept / Skip, on n'ouvre que si le .miz est bien celui de cette génération.
+        // Ouvre la carte de mission (non bloquante) DEVANT cette Form.
+        // onlyIfFresh : on n'ouvre que si le .miz est bien celui de cette génération.
         // Sablier sur les deux fenêtres jusqu'à ce que la carte soit affichée et prête.
-        private void OpenMissionMapBehind(bool onlyIfFresh = false)
+        private void OpenMissionMap(bool onlyIfFresh = false)
         {
             try
             {
@@ -3220,13 +3305,12 @@ namespace DCE_Manager
                 map.Shown += (s, e) => EndWaitWhenIdle(map);
 
                 map.Show();
-                SetWindowPos(map.Handle, Handle, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                Activate();
+                map.Activate();
             }
             catch (Exception ex)
             {
                 UseWaitCursor = false;
-                FormUtils.LogRegister("ScriptsModRunner_Form | OpenMissionMapBehind | " + ex.Message);
+                FormUtils.LogRegister("ScriptsModRunner_Form | OpenMissionMap | " + ex.Message);
             }
         }
 
@@ -3247,7 +3331,10 @@ namespace DCE_Manager
         private void ShowMissionMapFront()
         {
             if (_missionMap == null || _missionMap.IsDisposed)
-                OpenMissionMapBehind();
+            {
+                WritePruneStatsInMiz();     // les chiffres de DC_Prune sont deja connus : on les range dans le .miz avant que la carte le lise
+                OpenMissionMap();
+            }
 
             if (_missionMap != null && !_missionMap.IsDisposed)
             {

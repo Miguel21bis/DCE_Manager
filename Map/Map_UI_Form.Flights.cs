@@ -669,7 +669,10 @@ namespace DCE_Manager
             // 3b) variables de campL (debug, traces) : camp_status.lua du .miz
             foreach (KeyValuePair<string, bool> kv in _pendingCamp.ToList())
             {
-                if (Map_MissionStats.WriteCampBool(_missionFile, kv.Key, kv.Value)) messages.Add(kv.Key + " = " + (kv.Value ? "true" : "false"));
+                bool isTrack = kv.Key == Map_MissionStats.KeyFlightTrack;       // traces : 3 valeurs (false / true / "all"), relues dans la liste
+                string shown = isTrack ? TrackValue() : (kv.Value ? "true" : "false");
+                bool ok = isTrack ? Map_MissionStats.WriteCampValue(_missionFile, kv.Key, shown) : Map_MissionStats.WriteCampBool(_missionFile, kv.Key, kv.Value);
+                if (ok) messages.Add(kv.Key + " = " + shown);
                 else MessageBox.Show(this, "The value " + kv.Key + " could not be written in the camp_status.lua of " + Path.GetFileName(_missionFile) + ".\nSee log.txt.", "Mission options", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             _pendingCamp.Clear();

@@ -224,10 +224,9 @@ namespace DCE_Manager
             _mainForm.dataGridViewCampaigns.Columns["Triggers"].DisplayIndex =
                 _mainForm.dataGridViewCampaigns.Columns["CampaignSetup"].DisplayIndex; // juste avant Setup
 
-            // ===== COLONNE RENAME (✏) =====
-            // Ajoutée en dernier (comme Family) pour ne pas décaler les Rows.Add positionnels.
-            GridCampaigns_AddButtonColumn("Rename", "✏", 45, headerText: "");
-            _mainForm.dataGridViewCampaigns.Columns["Rename"].DisplayIndex = 4; // juste après Name
+            // ===== ACTIONS juste apres Campaign ; renommer = clic droit sur le nom (ancienne colonne ✏ supprimee) =====
+            _mainForm.dataGridViewCampaigns.Columns["QuickActions"].DisplayIndex = _mainForm.dataGridViewCampaigns.Columns["Name"].DisplayIndex + 1;
+            _mainForm.dataGridViewCampaigns.CellMouseDown += GridCampaigns_Name_CellMouseDown;
 
             // ===== COLONNE WARGAME (🗺) : icône dessinée à la main (grisée si pas de wargame) =====
             GridCampaigns_AddButtonColumn("Wargame", "🗺", 55, headerText: "Wargame");

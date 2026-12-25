@@ -218,24 +218,46 @@ namespace DCE_Manager
 
         private readonly Dictionary<string, bool> _campOrig = new Dictionary<string, bool>();   // valeurs lues dans le .miz (pour savoir si une case est revenue à l'origine)
 
-        // Au chargement : l'état des 3 cases vient du .miz
+        // Traces de vol (campL.flightTrack) : 3 choix dans une liste, valeurs false / true / "all"
+        private ComboBox _cmbTrack;
+        private static readonly string[] TrackLabels = { "None", "Players and clients only", "All aircraft" };
+        private static readonly string[] TrackValues = { "false", "true", "all" };
+        private string _trackOrig = "false";            // valeur lue dans le .miz
+
+        private string TrackValue()
+        {
+            int i = _cmbTrack == null ? 0 : _cmbTrack.SelectedIndex;
+            return TrackValues[i < 0 || i >= TrackValues.Length ? 0 : i];
+        }
+
+        // Liste changée : vrai dans _pendingCamp = "a écrire" ; la valeur elle-même est relue dans la liste au clic sur "Save modification"
+        private void TrackChanged()
+        {
+            if (_syncOpts || string.IsNullOrEmpty(_missionFile)) return;
+            if (TrackValue() == _trackOrig) _pendingCamp.Remove(Map_MissionStats.KeyFlightTrack);
+            else _pendingCamp[Map_MissionStats.KeyFlightTrack] = true;
+            UpdateSaveWpt();
+        }
+
+        // Au chargement : l'état de la case debug et de la liste des traces vient du .miz
         private void LoadMissionDebugBox(string miz)
         {
             if (_chkMissionDebug == null) return;
             bool hasFile;
             bool? v = Map_MissionStats.ReadCampBool(miz, Map_MissionStats.KeyDebug, out hasFile);
-            bool? ft = Map_MissionStats.ReadCampBool(miz, Map_MissionStats.KeyFlightTrack, out hasFile);
+            string ft = Map_MissionStats.ReadCampValue(miz, Map_MissionStats.KeyFlightTrack, out hasFile);
             _syncOpts = true;
             bool canEdit = hasFile;   // l'écriture passe par "Save modification"
             _chkMissionDebug.Enabled = canEdit;
-            _chkTrPlayers.Enabled = canEdit;
+            _cmbTrack.Enabled = canEdit;
             _campOrig[Map_MissionStats.KeyDebug] = v == true;
-            _campOrig[Map_MissionStats.KeyFlightTrack] = ft == true;
+            _trackOrig = ft ?? "false";   // variable absente = pas de traces
             _pendingCamp.Clear();
             _chkMissionDebug.Checked = v == true;
-            _chkTrPlayers.Checked = ft == true;   // variable absente = pas de traces (seul "true" les active)
+            _cmbTrack.SelectedIndex = Math.Max(0, Array.IndexOf(TrackValues, _trackOrig));
             _syncOpts = false;
         }
+
 
         // Debug.debug de conf_mod.lua de la campagne (même lecture que la fenêtre ScriptsMod)
         private bool IsDebugOn()

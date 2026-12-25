@@ -125,7 +125,7 @@ namespace DCE_Manager
         private Map_UI_Section _secSky;             // bandeau de la section météo (clic = replie la section sur une ligne)
         private Map_UI_Section _secOpts;            // bandeau de la section "Debug and flight plans"
         private Panel _optsPanel;
-        private CheckBox _chkMissionDebug, _chkTrPlayers;       // _chkTrPlayers = traces de vol de tout le monde (campL.flightTrack)
+        private CheckBox _chkMissionDebug;       // case debug de la mission (la liste des traces est _cmbTrack, dans Map_UI_Form.Overlays.cs)
         private bool _syncOpts;
         private Map_UI_Section _secStats;           // bandeau de la section "Mission content" (groupes, unités, prune, modules), sous la météo
         private Panel _statsPanel;
@@ -484,14 +484,20 @@ namespace DCE_Manager
                 _secOpts.BringToFront();
                 _optsPanel = new Panel { Size = new Size(410, 70), Visible = false, BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
                 _chkMissionDebug = new CheckBox { Text = "Debug mode of this mission", AutoSize = true, Location = new Point(10, 9), Enabled = false };
-                _chkTrPlayers = new CheckBox { Text = "Record the flights (everyone)", AutoSize = true, Location = new Point(10, 36), Enabled = false };
+                _cmbTrack = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(150, 33), Width = 245, Enabled = false };
+                _cmbTrack.Items.AddRange(TrackLabels);
+                _cmbTrack.SelectedIndex = 0;
+                var lblTrack = new Label { Text = "Record flight tracks", AutoSize = true, Location = new Point(10, 38) };
                 var optTip = new ToolTip { AutoPopDelay = 25000, InitialDelay = 300, ReshowDelay = 100, ShowAlways = true };
                 optTip.SetToolTip(_chkMissionDebug, "DEBUG MODE OF THE MISSION\nThe [\"debug\"] value of campL in the camp_status.lua stored inside the .miz (l10n/DEFAULT). It is written in the .miz when you click \"Save modification\". Grey: this .miz has no camp_status.lua.");
-                optTip.SetToolTip(_chkTrPlayers, "FLIGHT TRACES (in DCS)\nThe [\"" + Map_MissionStats.KeyFlightTrack + "\"] value of campL in the camp_status.lua stored inside the .miz. It records the flights of everyone (players and AI). It is written in the .miz when you click \"Save modification\". It does not change this map.");
+                string trackTip = "FLIGHT TRACKS (in DCS)\nThe [\"" + Map_MissionStats.KeyFlightTrack + "\"] value of campL in the camp_status.lua stored inside the .miz (l10n/DEFAULT).\nNone = nothing is recorded.\nPlayers and clients only = the flights of the human players.\nAll aircraft = every plane and helicopter, AI included (bigger file).\nIt is written in the .miz when you click \"Save modification\". It does not change this map. Grey: this .miz has no camp_status.lua.";
+                optTip.SetToolTip(_cmbTrack, trackTip);
+                optTip.SetToolTip(lblTrack, trackTip);
                 _chkMissionDebug.CheckedChanged += (s, e) => CampBoolChanged(_chkMissionDebug, Map_MissionStats.KeyDebug);
-                _chkTrPlayers.CheckedChanged += (s, e) => CampBoolChanged(_chkTrPlayers, Map_MissionStats.KeyFlightTrack);
+                _cmbTrack.SelectedIndexChanged += (s, e) => TrackChanged();
                 _optsPanel.Controls.Add(_chkMissionDebug);
-                _optsPanel.Controls.Add(_chkTrPlayers);
+                _optsPanel.Controls.Add(lblTrack);
+                _optsPanel.Controls.Add(_cmbTrack);
                 _view.Controls.Add(_optsPanel);
                 _optsPanel.BringToFront();
 

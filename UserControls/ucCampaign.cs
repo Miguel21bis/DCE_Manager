@@ -36,6 +36,7 @@ namespace DCE_Manager.UserControls
             CampaignTab.Selected += CampaignTab_Selected;
 
             BuildExportTab();
+            RefreshBugsTab();               // onglet Bugs caché dès le départ en mode joueur
 
             // CheckedChanged part sur les DEUX radios à chaque changement :
             // celui qui se décoche ET celui qui se coche. Sans le filtre ci-dessous,
@@ -286,6 +287,27 @@ namespace DCE_Manager.UserControls
             RefreshMapTab(campaignName);
             RefreshTimeTabVisibility(campaignName);
             RefreshExportTab(campaignName);
+            RefreshBugsTab();
+        }
+
+        // Onglet Bugs : seulement pour le campaign maker, à sa place juste après Scoreboard
+        private void RefreshBugsTab()
+        {
+            bool maker = ParamConf.UserLevel == UserLevel.CampaignMaker;
+            bool shown = CampaignTab.TabPages.Contains(tabPage12);
+
+            if (maker && !shown)
+            {
+                IntPtr handle = CampaignTab.Handle;     // sans "handle", Windows ignore Insert sans rien dire
+                CampaignTab.TabPages.Insert(CampaignTab.TabPages.IndexOf(tabPage11) + 1, tabPage12);
+            }
+            else if (!maker && shown)
+            {
+                if (CampaignTab.SelectedTab == tabPage12)
+                    CampaignTab.SelectedIndex = 0;
+
+                CampaignTab.TabPages.Remove(tabPage12);
+            }
         }
 
         private void RefreshWargameTabOnly(string campaignName)
@@ -435,15 +457,16 @@ namespace DCE_Manager.UserControls
             _mapWargameButton.Click += (s, e) => { _wgCampaign = _mapCampaign; EditWargame(); };
             _mapWargameHelp = MakeMapHelp(8, "Opens the wargame editor: zones, forces, axes, combat preview. (Campaign maker only.)");
 
-            var mapButton = new Button { Text = "MAP Campaign", Left = 8, Top = 98, Width = 180, Height = 30 };
+            var mapButton = new Button { Text = "Map...", Left = 8, Top = 98, Width = 150, Height = 30 };
             mapButton.Click += (s, e) => OpenMap(false);
 
-            var missionButton = new Button { Text = "MAP Mission Briefing", Left = 8, Top = 188, Width = 180, Height = 30 };
+            var missionButton = new Button { Text = "Mission...", Left = 8, Top = 188, Width = 150, Height = 30 };
             missionButton.Click += (s, e) => OpenMap(true);
 
-            _mapDebriefButton = new Button { Text = "MAP Debriefing", Left = 8, Top = 278, Width = 180, Height = 30 };
+            _mapDebriefButton = new Button { Text = "Debriefing...", Left = 8, Top = 278, Width = 150, Height = 30 };
             _mapDebriefButton.Click += (s, e) => ShowDebriefMenu();
-            _mapTip.SetToolTip(_mapDebriefButton, "MAP DEBRIEFING\nShows the events of a past mission (kills, ejections, bomb impacts) on the map.\nYou choose the mission in a list: one file is kept for each debriefing.");
+            _mapTip.SetToolTip(_mapDebriefButton, "DEBRIEFING MAP\nShows the events of a past mission (kills, ejections, bomb impacts) on the map.\nYou choose the mission in a list: one file is kept for each debriefing.");
+
             _mapTab.Controls.Add(_mapWargameButton);
             _mapTab.Controls.Add(_mapWargameHelp);
             _mapTab.Controls.Add(mapButton);
@@ -619,9 +642,8 @@ namespace DCE_Manager.UserControls
         // =====================================================================
         //  ONGLET TIME JUMP
         //  - toujours le dernier onglet, juste après Maps (voir RefreshMapTab)
-        //  - visible pour tous dès qu'une campagne est affichée :
-        //      joueur : date actuelle + choix libre d'une date
-        //      campaign maker : en plus, les dates attendues par les triggers (Return.DatePassed), chacune avec son bouton ⏭
+        //  - visible pour TOUS (joueur comme campaign maker) dès qu'une campagne est affichée : date actuelle,
+        //    choix libre d'une date, et les dates attendues par les triggers (Return.DatePassed) avec leur bouton ⏭
         //  - un saut = case "Apply this date to next mission" de la Config (Init\conf_mod.lua) + SkipMission (voir DoTimeJump)
         //  - les dates sont relues à chaque ouverture de l'onglet (voir CampaignTab_Selected)
         // =====================================================================
@@ -677,25 +699,22 @@ namespace DCE_Manager.UserControls
             if (string.IsNullOrEmpty(_timeCampaign))
                 return;
 
-            // Les dates des triggers (et leurs noms) sont montrées à tout le monde pour l'instant
-            bool maker = true;
-
+            // Les dates des triggers sont montrées à TOUT LE MONDE (joueur comme campaign maker) :
+            // décision voulue, ne pas remettre de filtre sur le niveau d'utilisateur ici.
             try
             {
                 DateTime current;
                 bool hasCurrent = TimeJump_Data.ReadCurrentDate(_timeCampaign, out current);
 
                 string error = null;
-                List<TimeJump_Milestone> items = maker
-                    ? TimeJump_Data.ReadMilestones(_timeCampaign, out error)
-                    : new List<TimeJump_Milestone>();
+                List<TimeJump_Milestone> items = TimeJump_Data.ReadMilestones(_timeCampaign, out error);
 
-                _timeView.SetData(hasCurrent, current, maker, items, error);
+                _timeView.SetData(hasCurrent, current, true, items, error);
             }
             catch (Exception ex)
             {
                 FormUtils.LogRegister("RefreshTimeTab('" + _timeCampaign + "') a échoué : " + ex);
-                _timeView.SetData(false, DateTime.MinValue, maker, new List<TimeJump_Milestone>(), ex.Message);
+                _timeView.SetData(false, DateTime.MinValue, true, new List<TimeJump_Milestone>(), ex.Message);
             }
         }
 

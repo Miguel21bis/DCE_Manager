@@ -1,10 +1,16 @@
 
-V16.49.112
+V16.50.128
 
+NOTE: everything about the Wargame is not finished yet. The Wargame itself cannot be used for now.
+
+
+ADD: new "Mods" tabs (Check / Get): aircraft mods required by a campaign, which ones are installed, download links, [VWV] packs, "Folder" button
+ADD: new "Liveries" tabs (Check / Get): required liveries by aircraft, licences, forbidden ones are left out of the campaign export (with their download link), "Folder" button
 ADD: Datacard: for aircraft without INS, waypoint position given as TACAN radial/distance (or 2 VOR cross fix) instead of lat/long, with magnetic headings
 ADD: online campaign catalog (new "Catalog" tab: download a campaign or open its page)
 ADD: trigger editor (camp_triggers_init)
 ADD: campaign families (master / child) and campaign cloning
+ADD: mission generation window: number of groups and units, DC_Prune result and required modules shown before Accept / Skip
 ADD*: campaign Map: all DCS bases on a vector map, squadron editing, downloadable map tiles
 ADD: mission Map: flight plans and waypoint editing, aircraft names and tail numbers, radio frequencies, delete or disable flights (Ctrl+Z to undo), sky panel (sun, moon, NVG light, clouds, wind), runways, UTM grid, true / magnetic ruler, mission check, briefing
 ADD: mission Map: move a waypoint to typed coordinates, choose the start type (air start included) and the number of aircraft
@@ -12,39 +18,17 @@ ADD: mission Map: select several waypoints of a package (Ctrl + box or Ctrl + cl
 ADD: mission Map: on save, the player briefing (flight plan, times, TOT) and the DCE waypoint names are updated
 ADD: maps: flight labels "Pack N (Type)" or "Type - Pack N", flight list sorted on them
 ADD*: drawing tools on the campaign, mission and debrief maps, and F10 markers placed in game by DCE_InGame
-ADD*: debrief events map: kills, losses, flight tracks, Tacview-style replay, filters by flight / aircraft / side, one folder per mission in Debriefing
-ADD: new "Liveries" tab: scans the custom liveries and their licences, forbidden ones are left out of the campaign export (with their download link)
+ADD*: debrief events map: kills, losses, flight tracks (3 recording modes), filters by flight / aircraft / side, one folder per mission in Debriefing
 ADD: squadron editor: livery list with official and custom liveries
 ADD: squadron editor: callsigns and tasks follow the aircraft type and its loadouts (CampaignMaker: warning on impossible tasks, scan of all campaigns)
 ADD: new "Time jump" tab: move the campaign to a chosen date, with the trigger dates shown as milestones
-ADD: launch options (right click on First Mission, CampaignMaker only): map relief scan
 ADD*: Wargame: attack axes (Start / Waypoints / Objective, started by a trigger, following terrain and roads), front driven by the air war, reinforcements and amphibious Landing plans
 ADD: Wargame: supply network (warehouses, ports, bridges, AI helicopter resupply), combat Preview, wargame_balance.lua, help docs
 CHANGE: Datacard redesigned for VR (2 or 3 pages of 768 x 1024, units per aircraft, tanker and AWACS times)
 CHANGE: mission Map editing open to all users (audit and both-sides view stay CampaignMaker only)
 CHANGE: the campaign picture now follows the player aircraft and its country (planescreen_<type>_<country>.png)
 CHANGE: end-of-mission debriefing now handled by DCE_Manager, dedicated servers supported
-CHANGE: DCE_Manager no longer runs as administrator (UAC asked only to patch MissionScripting.lua)
 
-
-
-ADD: Datacard: for aircraft without INS, waypoint position given as TACAN radial/distance (or 2 VOR cross fix) instead of lat/long, with magnetic headings
-ADD: online campaign catalog (new "Catalog" tab: download a campaign or open its page)
-ADD: trigger editor (camp_triggers_init)
-ADD: campaign families (master / child) and campaign cloning
-ADD*: campaign Map: all DCS bases on a vector map, squadron editing, downloadable map tiles
-ADD: mission Map: flight plans and waypoint editing, aircraft names and tail numbers, radio frequencies, delete or disable flights (Ctrl+Z to undo), sky panel (sun, moon, NVG light, clouds, wind), runways, UTM grid, true / magnetic ruler, mission check, briefing
-ADD*: drawing tools on the campaign, mission and debrief maps, and F10 markers placed in game by DCE_InGame
-ADD*: debrief events map: kills, losses, flight tracks, Tacview-style replay, filters by flight / aircraft / side, one folder per mission in Debriefing
-ADD: new "Liveries" tab: scans the custom liveries and their licences, forbidden ones are left out of the campaign export (with their download link)
-ADD: squadron editor: livery list with official and custom liveries
-ADD: new "Time jump" tab: move the campaign to a chosen date, with the trigger dates shown as milestones
-ADD: launch options (right click on First Mission, CampaignMaker only): map relief scan
-ADD*: Wargame: attack axes (Start / Waypoints / Objective, started by a trigger, following terrain and roads), front driven by the air war, reinforcements and amphibious Landing plans
-ADD: Wargame: supply network (warehouses, ports, bridges, AI helicopter resupply), combat Preview, wargame_balance.lua, help docs
-CHANGE: the campaign picture now follows the player aircraft and its country (planescreen_<type>_<country>.png)
-CHANGE: end-of-mission debriefing now handled by DCE_Manager, dedicated servers supported
-CHANGE: DCE_Manager no longer runs as administrator (UAC asked only to patch MissionScripting.lua)
 
 V13.33.81
 FIX: primo installation

@@ -92,6 +92,27 @@ namespace DCE_Manager
 
             InitializeComponent();
 
+            // Onglet de gauche "Liveries" : seulement pour le CampaignMaker
+            int liveriesTabIndex = tabControl_LEFT.TabPages.IndexOf(tabPageLeft_Liveries);
+            Action showLiveriesTab = () =>
+            {
+                bool maker = ParamConf.UserLevel >= UserLevel.CampaignMaker;
+                bool shown = tabControl_LEFT.TabPages.Contains(tabPageLeft_Liveries);
+
+                if (maker && !shown)
+                    tabControl_LEFT.TabPages.Insert(Math.Min(liveriesTabIndex, tabControl_LEFT.TabPages.Count), tabPageLeft_Liveries);
+                else if (!maker && shown)
+                {
+                    if (tabControl_LEFT.SelectedTab == tabPageLeft_Liveries)
+                        tabControl_LEFT.SelectedTab = tabPageLeft_Campaigns;
+
+                    tabControl_LEFT.TabPages.Remove(tabPageLeft_Liveries);
+                }
+            };
+            but_Level_CampMaker.Click += (s, e) => showLiveriesTab();
+            but_level_User.Click += (s, e) => showLiveriesTab();
+            Shown += (s, e) => showLiveriesTab();
+
             TextChanged += (s, e) => { if (Text != "DCE_Manager - Validated by GC-22") Text = "DCE_Manager - Validated by GC-22"; };     // titre fixe, quel que soit l'endroit qui écrit le titre (le nom de la config n'y est plus)
 
             //// Barre du haut : suit la largeur de la fenêtre, le combo Config reste collé à droite
@@ -303,7 +324,7 @@ namespace DCE_Manager
             if (tabControl_LEFT == null || panelRightView == null) return;
 
             int w = panelRightView.Left - tabControl_LEFT.Left - 8;
-            if (w > 300) tabControl_LEFT.Width = w;
+            if (w >= MinPaneWidth) tabControl_LEFT.Width = w;
         }
 
         // ===== Séparateur déplaçable entre la partie gauche et le panneau de droite =====
@@ -329,11 +350,17 @@ namespace DCE_Manager
             _splitter.MouseDown += (s, e) =>
             {
                 if (e.Button == MouseButtons.Left)
+                {
                     _splitterDragging = true; // la souris reste capturée par le panel pendant le glisser
+                    _dragStartWidth = panelRightView.Width;
+                }
             };
 
             _splitter.MouseUp += (s, e) =>
             {
+                if (_splitterDragging)
+                    RememberManualSplit();
+
                 _splitterDragging = false;
                 _splitter.BackColor = SystemColors.Control;
             };
@@ -369,97 +396,92 @@ namespace DCE_Manager
         }
 
         // ===== Bouton <=> du panneau de droite (ucCampaign) : assez large pour l'onglet ouvert =====
-        // Ordre : la liste de gauche retrecit, puis elle se cache, puis la fenetre s'agrandit (sans depasser l'ecran).
-        // Re-clic : la liste et la fenetre reviennent comme avant.
+        // Seul le séparateur bouge : la fenêtre ne change pas de taille.
+        // Le panneau de droite ne dépasse jamais 80 % de la largeur actuelle de la fenêtre.
+        // Re-clic : il reprend sa largeur d'avant.
+        // Séparateur déplacé à la main : le clic remet la largeur d'avant le premier déplacement.
+        private const double WideMaxRatio = 0.80;
+
         private bool _wide;
-        private int _wideOldLeft;               // bord gauche du panneau de droite avant
-        private Rectangle _wideOldBounds;       // taille de la fenetre avant
-        private bool _wideMovedWindow;
         private bool _wideHooked;
+        private int _wideOldRightWidth;         // largeur du panneau de droite avant le mode large
+        private int _wideTarget;                // largeur voulue pendant le mode large (avant la limite des 80 %)
+        private int _dragStartWidth;            // largeur au début d'un glisser du séparateur
+        private int _manualOldWidth;            // largeur avant le premier déplacement à la main (0 = pas déplacé)
 
         public bool IsWide { get { return _wide; } }
 
-        // extra = largeur qui manque (px) ; -1 = onglet sans grille : on cache la liste ; 0 = rien a faire
-        // extra = largeur qui manque (px) ; 0 ou moins = rien a faire
+        public bool HasManualSplit { get { return _manualOldWidth > 0; } }
+
+        // Fin d'un glisser du séparateur
+        private void RememberManualSplit()
+        {
+            if (panelRightView.Width == _dragStartWidth)
+                return;                             // simple clic
+
+            if (_wide)
+                _wideTarget = panelRightView.Width; // le choix de l'utilisateur est gardé si la fenêtre change de taille
+            else if (_manualOldWidth == 0)
+                _manualOldWidth = _dragStartWidth;
+        }
+
+        // extra = largeur qui manque (px) ; 0 ou moins = rien à élargir
         public void ToggleWideRight(int extra)
         {
             if (_wide)
             {
-                RestoreWide();
+                _wide = false;
+                SetRightWidth(_wideOldRightWidth);
+                return;
+            }
+
+            if (_manualOldWidth > 0)
+            {
+                SetRightWidth(_manualOldWidth);
+                _manualOldWidth = 0;
                 return;
             }
 
             if (extra <= 0)
                 return;
 
+            int wanted = panelRightView.Width + extra;
+            int width = Math.Min(wanted, MaxWideWidth());
+
+            if (width <= panelRightView.Width)
+                return;                             // déjà au maximum
+
             if (!_wideHooked)
             {
-                Resize += (s, e) => KeepWideLeft();     // fenetre agrandie a la main : le panneau reste colle a gauche
+                Resize += (s, e) => ReflowWide();   // fenêtre agrandie / réduite : la limite des 80 % est recalculée
                 _wideHooked = true;
             }
 
-            _wideOldLeft = panelRightView.Left;
-            _wideOldBounds = Bounds;
-            _wideMovedWindow = false;
+            _wideOldRightWidth = panelRightView.Width;
+            _wideTarget = wanted;
             _wide = true;
 
-            int tabLeft = tabControl_LEFT.Left;
-            int soft = panelRightView.Left - (tabLeft + MinPaneWidth + SplitterWidth);   // place gagnee en retrecissant la liste
-
-            // 1. la fenetre s'agrandit de ce que la liste ne peut pas ceder (fenetre normale seulement, sans depasser l'ecran)
-            int more = extra - Math.Max(soft, 0);
-
-            if (more > 0 && WindowState == FormWindowState.Normal)
-            {
-                Rectangle wa = Screen.FromControl(this).WorkingArea;
-                int grow = Math.Min(more, wa.Width - Width);
-
-                if (grow > 0)
-                {
-                    int left = Math.Max(wa.Left, Math.Min(Left, wa.Right - Width - grow));
-                    SetBounds(left, Top, Width + grow, Height);
-                    _wideMovedWindow = true;
-                }
-            }
-
-            // 2. la liste retrecit du reste, sans jamais passer sous MinPaneWidth (la liste n'est plus cachee)
-            MoveSplitterTo(panelRightView.Left - extra - SplitterWidth / 2);
+            SetRightWidth(width);
         }
 
-        private void KeepWideLeft()
+        private int MaxWideWidth()
         {
-            if (!_wide || tabControl_LEFT.Visible)
+            return (int)(ClientSize.Width * WideMaxRatio);
+        }
+
+        // Place le séparateur pour obtenir cette largeur (la liste de gauche garde au moins MinPaneWidth)
+        private void SetRightWidth(int width)
+        {
+            MoveSplitterTo(panelRightView.Right - width - SplitterWidth / 2);
+        }
+
+        private void ReflowWide()
+        {
+            if (!_wide || WindowState == FormWindowState.Minimized)
                 return;
 
-            int tabLeft = tabControl_LEFT.Left;
-            int right = panelRightView.Right;
-            int downRight = panel_Down.Right;
-
-            panelRightView.SetBounds(tabLeft, panelRightView.Top, right - tabLeft, panelRightView.Height);
-            panel_Down.SetBounds(tabLeft, panel_Down.Top, downRight - tabLeft, panel_Down.Height);
+            SetRightWidth(Math.Min(_wideTarget, MaxWideWidth()));
         }
-
-        private void RestoreWide()
-        {
-            _wide = false;
-
-            if (_wideMovedWindow && WindowState == FormWindowState.Normal)
-                Bounds = _wideOldBounds;
-
-            int right = panelRightView.Right;
-            int downRight = panel_Down.Right;
-            int left = Math.Max(tabControl_LEFT.Left + MinPaneWidth + SplitterWidth, Math.Min(right - MinPaneWidth, _wideOldLeft));
-
-            panelRightView.SetBounds(left, panelRightView.Top, right - left, panelRightView.Height);
-            panel_Down.SetBounds(left, panel_Down.Top, downRight - left, panel_Down.Height);
-            _splitter.Left = left - SplitterWidth;
-            _splitter.Visible = true;
-            tabControl_LEFT.Visible = true;
-
-            AjusterLargeurGauche();
-            UpdateWebToggleVisibility();
-        }
-
 
 
         private void LoadConfiguration()

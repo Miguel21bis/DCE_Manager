@@ -31,6 +31,7 @@ namespace DCE_Manager.UserControls
         private const string ColModAuthor = "colModAuthor";
         private const string ColModLink = "colModLink";
         private const string ColModTest = "colModTest";
+        private const string ColModFolder = "colModFolder";
         private const string ColModNotes = "colModNotes";
         private const string ColModResult = "colModResult";
 
@@ -107,6 +108,11 @@ namespace DCE_Manager.UserControls
             {
                 Name = ColModTest, HeaderText = "", Width = 50,
                 ToolTipText = "Opens the link in your browser, to check it."
+            });
+            modsGrid.Columns.Add(new DataGridViewButtonColumn
+            {
+                Name = ColModFolder, HeaderText = "", Width = 55,
+                ToolTipText = "Opens the folder of this mod in Windows Explorer (the parent folder if it is not installed)."
             });
             AddModText(ColModNotes, "Notes", 150, false);
             AddModText(ColModResult, "Result", 280, true);
@@ -354,6 +360,7 @@ namespace DCE_Manager.UserControls
             row.Cells[ColModNotes].Value = m.Notes;
 
             row.Cells[ColModTest].Value = "Test";       // cache pour un mod d'un pack (voir NoTest)
+            row.Cells[ColModFolder].Value = "Folder";
 
             ShowModRow(row, m);
         }
@@ -422,6 +429,12 @@ namespace DCE_Manager.UserControls
             ColorResult(row.Cells[ColModResult], absent.Count > 0, !p.Suggested && noLink);
 
             row.Cells[ColModTest].Value = "Test";       // cache pour un pack propose (voir NoTest)
+
+            // pack replie : un bouton pour le dossier parent ; pack deplie : chaque mod a le sien
+            if (_collapsed.Contains(CollapseKey(p)))
+                row.Cells[ColModFolder].Value = "Folder";
+            else
+                row.Cells[ColModFolder] = new DataGridViewTextBoxCell();
 
             // un pack propose n'a pas encore de saisie
             row.ReadOnly = p.Suggested;
@@ -743,6 +756,18 @@ namespace DCE_Manager.UserControls
             }
         }
 
+        // Bouton "Folder" : le dossier du mod (ou le dossier parent des mods, pour un pack replie)
+        private void OpenModFolder(int rowIndex)
+        {
+            object tag = modsGrid.Rows[rowIndex].Tag;
+            var line = tag as RequiredModLine;
+
+            if (line != null)
+                FolderOpener.Hint(modsGrid, FolderOpener.OpenMod(line.Module, line.PluginId));
+            else if (tag is PackRow)
+                FolderOpener.Hint(modsGrid, FolderOpener.OpenModsParent());
+        }
+
         // Pas de bouton "Test" : mod d'un pack confirme (le lien est sur la ligne du pack), pack seulement propose
         private bool NoTest(int rowIndex)
         {
@@ -756,6 +781,14 @@ namespace DCE_Manager.UserControls
         // Bouton "Test" : ouvre le lien tel qu'il est tape, pour verifier qu'il marche
         private void ModsGrid_CellContentClick(object sender, DataGridViewCellEventArgs e)
         {
+            if (e.RowIndex >= 0 && e.ColumnIndex >= 0 && modsGrid.Columns[e.ColumnIndex].Name == ColModFolder)
+            {
+                if (modsGrid[e.ColumnIndex, e.RowIndex] is DataGridViewButtonCell)
+                    OpenModFolder(e.RowIndex);
+
+                return;
+            }
+
             if (e.RowIndex < 0 || e.ColumnIndex < 0 || modsGrid.Columns[e.ColumnIndex].Name != ColModTest || NoTest(e.RowIndex))
                 return;
 
