@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -16,7 +16,13 @@ using DCE_Manager.Utils;
 
 namespace DCE_Manager
 {
-    public class CampaignGridLeft
+    // Liste des campagnes (grille de gauche de l'onglet Campaigns), en 5 fichiers (partial) :
+    //   Campaigns_List_Grid_Left.cs             : colonnes, style, clic sur une cellule, panneau de droite (ce fichier)
+    //   Campaigns_List_Grid_Left.Load.cs        : chargement de la liste des campagnes dans la grille
+    //   Campaigns_List_Grid_Left.QuickActions.cs: les icônes First / Skip / Debrief (+ clic droit = options de lancement)
+    //   Campaigns_List_Grid_Left.Family.cs      : la colonne Family (maître / filles)
+    //   Campaigns_List_Grid_Left.Maintenance.cs : suppression, renommage, réparation
+    public partial class CampaignGridLeft
     {
 
         // Cache des images de campagnes (évite rechargement disque)
@@ -34,18 +40,39 @@ namespace DCE_Manager
         // un fichier orphelin seul n'a pas de "campagne" à réparer derrière.
         private readonly HashSet<string> _repairableIncompleteNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // État déplié/replié des campagnes maîtres (colonne Family). En mémoire
-        // uniquement : remis à zéro à chaque relance de l'appli, pas persisté.
-        private readonly HashSet<string> _expandedMasters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        private int _lastFamilyMouseX = -1;
-
         // Liste centralisée pour éviter la divergence entre le test de complétude (LoadCampaignsAsync)
         // et le calcul "encore manquant après réparation" (RepairCampaignAsync).
         private static readonly string[] RequiredInitFiles =
             { "camp_init.lua", "camp_triggers_init.lua", "conf_mod.lua", "db_airbases.lua", "targetlist_init.lua", "oob_air_init.lua", "path.bat" };
 
-        private int _lastQuickActionsMouseX = -1;
+        // ScriptsMod installé ? Calculé UNE fois par chargement de la grille (pas à chaque dessin).
+        // true par défaut : pas de faux avertissement avant le premier calcul.
+        private bool _scriptsModInstalled = true;
+
+        // Recalcule l'état de ScriptsMod et redessine la grille seulement si ça a changé.
+        // Appelée au chargement de la grille et après une installation de ScriptsMod.
+        public void RefreshScriptsModState()
+        {
+            bool installed = false;
+
+            if (!string.IsNullOrWhiteSpace(ParamConf.PATH_SavedGames_DCS))
+            {
+                string folder = Path.Combine(ParamConf.PATH_SavedGames_DCS, @"Mods\tech\DCE\ScriptsMod.NG");
+
+                try { installed = Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any(); }
+                catch { installed = false; }
+            }
+
+            if (installed != _scriptsModInstalled)
+            {
+                _scriptsModInstalled = installed;
+
+                if (installed)
+                    _alreadyUpdated.Clear();   // ScriptsMod vient d'arriver : toutes les campagnes doivent être recalées sur ses fichiers de référence
+
+                _mainForm.dataGridViewCampaigns.Invalidate();
+            }
+        }
 
         // Compte à jour après chaque LoadCampaignsAsync(). Utilisable par Main_Form pour
         // afficher "Installed Campaigns" (voir le panneau INFO).
@@ -99,7 +126,8 @@ namespace DCE_Manager
                 Name = "Image",
                 HeaderText = "",
                 Width = 90,
-                ImageLayout = DataGridViewImageCellLayout.Zoom
+                ImageLayout = DataGridViewImageCellLayout.Zoom,
+                DefaultCellStyle = { NullValue = null }   // pas de croix rouge quand il n'y a pas d'image
             };
             _mainForm.dataGridViewCampaigns.Columns.Add(colImg);
 
@@ -148,12 +176,6 @@ namespace DCE_Manager
             GridCampaigns_AddButtonColumn("Parameters", "⚙", 55);
             GridCampaigns_AddButtonColumn("Delete", "🗑", 55);
 
-            //GridCampaigns_AddButtonColumn("First", "▶", 55);
-            //GridCampaigns_AddButtonColumn("Skip", "⏭", 55, useColumnTextForButtonValue: false);
-            //GridCampaigns_AddButtonColumn("Parameters", "⚙", 55);
-            //GridCampaigns_AddButtonColumn("CampaignSetup", "🛠", 55);
-            //GridCampaigns_AddButtonColumn("Delete", "🗑", 55);
-
             // Case à cocher pour sélectionner plusieurs lignes "problème" (incomplet/orphelin)
             // et les supprimer d'un coup via le bouton Delete existant.
             // IMPORTANT : ReadOnly=true volontairement. La bascule est faite à la main dans
@@ -188,11 +210,30 @@ namespace DCE_Manager
             {
                 Name = "Family",
                 HeaderText = "",
-                Width = 75,
+                ToolTipText = "Left button: collapse all families. Right button: expand all families.",
+                Width = 105,
                 ReadOnly = true,
+                SortMode = DataGridViewColumnSortMode.NotSortable, // sinon cliquer l'en-tête trierait les lignes
                 DefaultCellStyle = { Alignment = DataGridViewContentAlignment.MiddleCenter }
             });
             _mainForm.dataGridViewCampaigns.Columns["Family"].DisplayIndex = 1;
+
+            // ===== COLONNE TRIGGERS (⚡) =====
+            // Ajoutée en dernier (comme Rename) pour ne pas décaler les Rows.Add positionnels.
+            GridCampaigns_AddButtonColumn("Triggers", "⚡", 55);
+            _mainForm.dataGridViewCampaigns.Columns["Triggers"].DisplayIndex =
+                _mainForm.dataGridViewCampaigns.Columns["CampaignSetup"].DisplayIndex; // juste avant Setup
+
+            // ===== ACTIONS juste apres Campaign ; renommer = clic droit sur le nom (ancienne colonne ✏ supprimee) =====
+            _mainForm.dataGridViewCampaigns.Columns["QuickActions"].DisplayIndex = _mainForm.dataGridViewCampaigns.Columns["Name"].DisplayIndex + 1;
+            _mainForm.dataGridViewCampaigns.CellMouseDown += GridCampaigns_Name_CellMouseDown;
+
+            // ===== COLONNE WARGAME (🗺) : icône dessinée à la main (grisée si pas de wargame) =====
+            GridCampaigns_AddButtonColumn("Wargame", "🗺", 55, headerText: "Wargame");
+            _mainForm.dataGridViewCampaigns.Columns["Wargame"].DisplayIndex =
+                _mainForm.dataGridViewCampaigns.Columns["Triggers"].DisplayIndex;
+            _mainForm.dataGridViewCampaigns.CellPainting += GridCampaigns_Wargame_CellPainting;
+            _mainForm.dataGridViewCampaigns.CellClick += GridCampaigns_Wargame_CellClick;
 
 
             // ===== STYLE BOUTONS =====
@@ -237,9 +278,10 @@ namespace DCE_Manager
             _mainForm.dataGridViewCampaigns.RowTemplate.Height = 60;
 
             _mainForm.dataGridViewCampaigns.DefaultCellStyle.Padding = new Padding(0);
-            //_mainForm.dataGridViewCampaigns.DefaultCellStyle.Padding = new Padding(10);
 
-            _mainForm.dataGridViewCampaigns.ColumnHeadersHeight = 35;
+            // DisableResizing : sans ça, le mode auto du Designer ignore la hauteur demandée
+            _mainForm.dataGridViewCampaigns.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            _mainForm.dataGridViewCampaigns.ColumnHeadersHeight = 45;
 
             // SCROLL
             _mainForm.dataGridViewCampaigns.ScrollBars = ScrollBars.Both;
@@ -267,6 +309,11 @@ namespace DCE_Manager
         // Pourquoi : allège le constructeur et regroupe toute la configuration du grid au même endroit.
         public void GridCampaigns_Init_DataGridView()
         {
+            // Double buffering : DoubleBuffered est protégée sur DataGridView, d'où la reflection
+            typeof(DataGridView).GetProperty("DoubleBuffered",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .SetValue(_mainForm.dataGridViewCampaigns, true, null);
+
             GridCampaigns_Init();
             GridCampaigns_InitStyle();
 
@@ -280,9 +327,11 @@ namespace DCE_Manager
             _mainForm.dataGridViewCampaigns.CellMouseClick += GridCampaigns_Family_CellMouseClickAsync;
             _mainForm.dataGridViewCampaigns.CellMouseMove += GridCampaigns_Family_CellMouseMove;
             _mainForm.dataGridViewCampaigns.CellMouseLeave += GridCampaigns_Family_CellMouseLeave;
+            _mainForm.dataGridViewCampaigns.ColumnHeaderMouseClick += GridCampaigns_Family_HeaderMouseClickAsync;
+            _mainForm.dataGridViewCampaigns.CellPainting += GridCampaigns_Family_HeaderPainting;
 
             _mainForm.dataGridViewCampaigns.ShowCellToolTips = true; // true par défaut, explicite pour être sûr
-            _mainForm.dataGridViewCampaigns.CellToolTipTextNeeded += GridCampaigns_QuickActions_CellToolTipTextNeeded;
+
 
             _mainForm.dataGridViewCampaigns.RowTemplate.Height = 70;
 
@@ -297,8 +346,53 @@ namespace DCE_Manager
             _mainForm.dataGridViewCampaigns.BorderStyle = BorderStyle.None;
 
             UpdateCampaignSetupColumnVisibility();
+
+            GridCampaigns_ApplyColumnWidths();
+
+            // Fige Name (comme "Figer les volets" sur Excel). Frozen fige AUSSI toutes les colonnes
+            // affichées à sa gauche : Clone, Family, Image restent donc visibles avec le nom.
+            _mainForm.dataGridViewCampaigns.Columns["Name"].Frozen = true;
         }
 
+
+        // Remet les largeurs de colonnes voulues, quel que soit le mode de redimensionnement
+        // que le Designer ou un autre réglage aurait imposé à la grid.
+        private void GridCampaigns_ApplyColumnWidths()
+        {
+            var grid = _mainForm.dataGridViewCampaigns;
+
+            grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+
+            var widths = new Dictionary<string, int>
+            {
+                { "Clone", 40 },
+                { "Family", 105 },
+                { "Image", 90 },
+                { "Name", 250 },
+                { "Rename", 45 },
+                { "Folder", 55 },
+                { "Export", 70 },
+                { "Version", 60 },
+                { "Missions", 50 },
+                { "Aircraft", 90 },
+                { "QuickActions", 100 },
+                { "CampaignSetup", 55 },
+                { "Triggers", 55 },
+                { "Wargame", 55 },
+                { "Parameters", 55 },
+                { "Delete", 55 },
+                { "Select", 40 }
+            };
+
+            foreach (var kvp in widths)
+            {
+                if (grid.Columns.Contains(kvp.Key))
+                {
+                    grid.Columns[kvp.Key].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
+                    grid.Columns[kvp.Key].Width = kvp.Value;
+                }
+            }
+        }
 
         private void GridCampaigns_AddButtonColumn(string name, string text, int width, bool useColumnTextForButtonValue = true, string headerText = null)
         {
@@ -313,371 +407,111 @@ namespace DCE_Manager
             });
         }
 
-        // Colonne "First + Skip + Debrief" regroupée en une seule case (gain de place).
-        // Ce n'est PAS une colonne bouton : les 3 icônes sont dessinées à la main dans
-        // GridCampaigns_QuickActions_CellPainting, et le clic est découpé en 3 zones (tiers
-        // de la largeur de la cellule) dans GridCampaigns_QuickActions_CellMouseClick.
-        private void GridCampaigns_AddQuickActionsColumn()
+        public void UpdateCampaignSetupColumnVisibility()
         {
-            _mainForm.dataGridViewCampaigns.Columns.Add(new DataGridViewTextBoxColumn()
+            bool isCampaignMaker = ParamConf.UserLevel == UserLevel.CampaignMaker;
+
+            if (_mainForm.dataGridViewCampaigns.Columns.Contains("CampaignSetup"))
             {
-                Name = "QuickActions",
-                HeaderText = "Actions",
-                Width = 100, // avant 130 : resserre les 3 icônes pour laisser de la place à Campaign
-                ReadOnly = true,
-                DefaultCellStyle = { Alignment = DataGridViewContentAlignment.MiddleCenter }
-            });
+                _mainForm.dataGridViewCampaigns.Columns["CampaignSetup"].Visible = isCampaignMaker;
+            }
+
+            // Export : distribuer une campagne n'a de sens que pour celui qui l'a conçue.
+            if (_mainForm.dataGridViewCampaigns.Columns.Contains("Export"))
+            {
+                _mainForm.dataGridViewCampaigns.Columns["Export"].Visible = isCampaignMaker;
+            }
+
+            // Triggers : réservé à celui qui conçoit la campagne.
+            if (_mainForm.dataGridViewCampaigns.Columns.Contains("Triggers"))
+            {
+                _mainForm.dataGridViewCampaigns.Columns["Triggers"].Visible = isCampaignMaker;
+            }
+
+            // Wargame : même règle (et l'onglet Wargame change de vue joueur / campaignMaker)
+            if (_mainForm.dataGridViewCampaigns.Columns.Contains("Wargame"))
+            {
+                _mainForm.dataGridViewCampaigns.Columns["Wargame"].Visible = isCampaignMaker;
+            }
+
+            _mainForm.CampaignView?.RefreshWargameTab(ParamCampaignSelected.NameCampaign);
         }
 
-        // Centralise les règles de visibilité des 3 icônes, utilisées par le dessin
-        // (CellPainting), le clic (CellMouseClick) et le survol (CellMouseMove).
-        private void GetQuickActionVisibility(int rowIndex, out bool showFirst, out bool showSkip, out bool showDebrief)
+        // Dessine l'icône Wargame : noire si la campagne a un wargame, grisée sinon.
+        // Rien sur la ligne corbeille ni sur les lignes "problème".
+        private void GridCampaigns_Wargame_CellPainting(object sender, DataGridViewCellPaintingEventArgs e)
         {
-            var row = _mainForm.dataGridViewCampaigns.Rows[rowIndex];
+            var grid = _mainForm.dataGridViewCampaigns;
 
-            int nbMission;
-            int.TryParse(row.Cells["Missions"].Value?.ToString(), out nbMission);
-
-            showFirst = true;
-            showSkip = nbMission >= 1;
-            showDebrief = "1".Equals(row.Cells["DebriefPending"].Value?.ToString());
-        }
-
-        // Peint les 1 à 3 icônes de la colonne QuickActions. Toujours 3 emplacements de
-        // largeur égale (un tiers de cellule chacun), qu'ils soient utilisés ou non : ça
-        // garde le découpage des clics simple et stable, peu importe la combinaison visible.
-        private void GridCampaigns_QuickActions_CellPainting(object sender, DataGridViewCellPaintingEventArgs e)
-        {
-            if (e.RowIndex < 0 || _mainForm.dataGridViewCampaigns.Columns[e.ColumnIndex].Name != "QuickActions")
+            if (e.RowIndex < 0 || e.ColumnIndex < 0 || grid.Columns[e.ColumnIndex].Name != "Wargame")
                 return;
 
             e.PaintBackground(e.ClipBounds, true);
             e.Handled = true;
 
-            var row = _mainForm.dataGridViewCampaigns.Rows[e.RowIndex];
-            string name = row.Cells["Name"].Value?.ToString();
-
-            if (DeleteSelectedRowTag.Equals(row.Tag) || string.IsNullOrEmpty(name))
-                return;
-
-            if (_incompleteOrOrphanNames.Contains(name))
-            {
-                if (_repairableIncompleteNames.Contains(name))
-                {
-                    using (var repairFont = new Font("Segoe UI", 14, FontStyle.Bold))
-                    {
-                        DrawQuickActionIcon(e.Graphics, "🔧", true, e.CellBounds.Left, e.CellBounds.Width, e.CellBounds.Top, e.CellBounds.Height, repairFont);
-                    }
-                }
-
-                return; // ligne orpheline non réparable, ou 🔧 déjà dessiné : rien d'autre à peindre ici
-            }
-
-            bool showFirst, showSkip, showDebrief;
-            GetQuickActionVisibility(e.RowIndex, out showFirst, out showSkip, out showDebrief);
-
-            int thirdWidth = e.CellBounds.Width / 3;
-
-            using (var font = new Font("Segoe UI", 14, FontStyle.Bold))
-            {
-                DrawQuickActionIcon(e.Graphics, "▶", showFirst, e.CellBounds.Left, thirdWidth, e.CellBounds.Top, e.CellBounds.Height, font);
-                DrawQuickActionIcon(e.Graphics, "⏭", showSkip, e.CellBounds.Left + thirdWidth, thirdWidth, e.CellBounds.Top, e.CellBounds.Height, font);
-                DrawQuickActionIcon(e.Graphics, "📋", showDebrief, e.CellBounds.Left + 2 * thirdWidth, thirdWidth, e.CellBounds.Top, e.CellBounds.Height, font);
-            }
-        }
-
-        // Vrai si la zone (tiers de cellule) sous la souris correspond à une icône
-        // effectivement affichée pour cette ligne. Sert au clic ET au curseur main.
-        private bool IsQuickActionZoneActive(int rowIndex, int mouseX)
-        {
-            var row = _mainForm.dataGridViewCampaigns.Rows[rowIndex];
-            string name = row.Cells["Name"].Value?.ToString();
-
-            if (string.IsNullOrEmpty(name))
-                return false;
-
-            if (_incompleteOrOrphanNames.Contains(name))
-                return _repairableIncompleteNames.Contains(name); // toute la cellule = zone "Repair"
-
-            bool showFirst, showSkip, showDebrief;
-            GetQuickActionVisibility(rowIndex, out showFirst, out showSkip, out showDebrief);
-
-            int cellWidth = _mainForm.dataGridViewCampaigns.Columns["QuickActions"].Width;
-            int thirdWidth = cellWidth / 3;
-            int zone = Math.Min(mouseX / thirdWidth, 2);
-
-            if (zone == 0) return showFirst;
-            if (zone == 1) return showSkip;
-            return showDebrief;
-        }
-
-        private void DrawQuickActionIcon(Graphics g, string icon, bool visible, int x, int width, int y, int height, Font font)
-        {
-            if (!visible)
-                return;
-
-            var rect = new Rectangle(x, y, width, height);
-            TextRenderer.DrawText(g, icon, font, rect, Color.Black, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-
-        // Découpe le clic sur la colonne QuickActions en 3 zones (mêmes tiers que le dessin).
-        // e.X/e.Y sont relatifs à la cellule dans CellMouseClick (contrairement à CellClick).
-        private async void GridCampaigns_QuickActions_CellMouseClickAsync(object sender, DataGridViewCellMouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Left)
-                return;
-
-            if (e.RowIndex < 0 || _mainForm.dataGridViewCampaigns.Columns[e.ColumnIndex].Name != "QuickActions")
-                return;
-
-            if (!IsQuickActionZoneActive(e.RowIndex, e.X))
-                return; // zone vide, pas d'action
-
-            var row = _mainForm.dataGridViewCampaigns.Rows[e.RowIndex];
-            string name = row.Cells["Name"].Value?.ToString();
-
-            if (_repairableIncompleteNames.Contains(name))
-            {
-                await RepairCampaignAsync(name);
-                return;
-            }
-
-            EnsureCampaignFilesUpToDate(name);
-
-            //var row = _mainForm.dataGridViewCampaigns.Rows[e.RowIndex];
-            //string name = row.Cells["Name"].Value?.ToString();
-
-            EnsureCampaignFilesUpToDate(name);
-
-            int cellWidth = _mainForm.dataGridViewCampaigns.Columns["QuickActions"].Width;
-            int thirdWidth = cellWidth / 3;
-            int zone = Math.Min(e.X / thirdWidth, 2);
-
-            string folderPath = Path.Combine(ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\", name);
-
-            if (zone == 0)
-            {
-                Saver_TargetList_Wargame.WriteInitialFormations(name);
-                await RunScriptsModInteractiveAsync(name, folderPath, "FirstMission.bat");
-            }
-            else if (zone == 1)
-            {
-                WargameEngineLosses.ProcessBeforeMission(name);
-                Saver_TargetList_Wargame.WriteNewActiveFormations(name);
-                await RunScriptsModInteractiveAsync(name, folderPath, "SkipMission.bat");
-            }
-            else
-            {
-                //OpenScriptsModRunner(folderPath, "DEBUG_DebriefMission.bat", name, "Debrief_Master.lua");
-                await RunScriptsModInteractiveAsync(name, folderPath, "DEBUG_DebriefMission.bat", "Debrief_Master.lua");
-            }
-
-        }
-
-        private void GridCampaigns_QuickActions_CellMouseMove(object sender, DataGridViewCellMouseEventArgs e)
-        {
-            if (e.RowIndex < 0 || _mainForm.dataGridViewCampaigns.Columns[e.ColumnIndex].Name != "QuickActions")
-            {
-                _mainForm.dataGridViewCampaigns.Cursor = Cursors.Default;
-                _lastQuickActionsMouseX = -1;
-                return;
-            }
-
-            _lastQuickActionsMouseX = e.X; // mémorisé pour GridCampaigns_QuickActions_CellToolTipTextNeeded
-            _mainForm.dataGridViewCampaigns.Cursor = IsQuickActionZoneActive(e.RowIndex, e.X) ? Cursors.Hand : Cursors.Default;
-        }
-
-        // Passe par le mécanisme d'infobulle interne du DataGridView (le seul qui fonctionne
-        // fiablement sur ce contrôle - un ToolTip externe attaché via SetToolTip ne s'affiche
-        // pas dessus). _lastQuickActionsMouseX vient de CellMouseMove : cet event-ci ne donne
-        // pas la position X, seulement la cellule.
-        private void GridCampaigns_QuickActions_CellToolTipTextNeeded(object sender, DataGridViewCellToolTipTextNeededEventArgs e)
-        {
-            if (e.RowIndex < 0 || _mainForm.dataGridViewCampaigns.Columns[e.ColumnIndex].Name != "QuickActions")
-                return;
-
-            if (_lastQuickActionsMouseX >= 0 && IsQuickActionZoneActive(e.RowIndex, _lastQuickActionsMouseX))
-                e.ToolTipText = GetQuickActionTooltipText(_lastQuickActionsMouseX);
-        }
-
-        // Texte d'infobulle (en anglais, comme le reste de l'UI visible) pour l'icône
-        // actuellement sous la souris. N'est appelé que si IsQuickActionZoneActive a déjà
-        // confirmé que l'icône concernée est bien affichée pour cette ligne.
-        private string GetQuickActionTooltipText(int mouseX)
-        {
-            int cellWidth = _mainForm.dataGridViewCampaigns.Columns["QuickActions"].Width;
-            int thirdWidth = cellWidth / 3;
-            int zone = Math.Min(mouseX / thirdWidth, 2);
-
-            switch (zone)
-            {
-                case 0: return "Generate the first mission of this campaign";
-                case 1: return "Skip the current mission and generate the next one";
-                default: return "Debrief the last played mission";
-            }
-        }
-
-        private void GridCampaigns_QuickActions_CellMouseLeave(object sender, DataGridViewCellEventArgs e)
-        {
-            if (e.ColumnIndex >= 0 && _mainForm.dataGridViewCampaigns.Columns[e.ColumnIndex].Name == "QuickActions")
-            {
-                _mainForm.dataGridViewCampaigns.Cursor = Cursors.Default;
-                _lastQuickActionsMouseX = -1;
-            }
-        }
-
-        // Détermine le rôle d'une campagne dans la hiérarchie (maître / fille / seule),
-        // recalculé à la volée à chaque peinture/clic - pas de cache ici, CampaignHierarchy
-        // fait déjà le sien en interne.
-        private void GetFamilyRole(string name, out bool isMaster, out bool isChild, out bool expanded)
-        {
-            isChild = CampaignHierarchy.IsChild(name);
-            isMaster = !isChild && CampaignHierarchy.IsMaster(name); // une fille n'est jamais aussi maître (2 niveaux max)
-            expanded = isMaster && _expandedMasters.Contains(name);
-        }
-
-        // Ordonne les noms de dossiers pour l'affichage : les maîtres (et campagnes
-        // seules) gardent un ordre alphabétique global, mais chaque maître est
-        // TOUJOURS immédiatement suivi de ses filles (triées entre elles) - visibles
-        // ou pas, la boucle décidera ensuite ligne par ligne (voir "isHiddenChild").
-        // Un simple tri alphabétique global ne suffit pas : il ne regroupe pas les
-        // familles dont le nom commun est à la FIN de la chaîne (ex: "Falcon over PG"
-        // / "Tomcat over PG"), et éparpille les filles n'importe où une fois dépliées.
-        private List<string> OrderCampaignFoldersForDisplay(IEnumerable<string> allNames)
-        {
-            List<string> allNamesList = allNames.ToList();
-            HashSet<string> nameSet = new HashSet<string>(allNamesList, StringComparer.OrdinalIgnoreCase);
-
-            List<string> topLevel = allNamesList
-                .Where(n => !CampaignHierarchy.IsChild(n) || !nameSet.Contains(CampaignHierarchy.ResolveMaster(n)))
-                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            List<string> result = new List<string>();
-
-            foreach (string name in topLevel)
-            {
-                result.Add(name);
-
-                IEnumerable<string> children = CampaignHierarchy.GetChildren(name)
-                    .Where(c => nameSet.Contains(c))
-                    .OrderBy(c => c, StringComparer.OrdinalIgnoreCase);
-
-                result.AddRange(children);
-            }
-
-            return result;
-        }
-
-        // Colonne Family : 2 zones, moitié/moitié.
-        // - Gauche : ▸/▾ + ★ sur un maître (bascule déplié/replié). ↳ grisé sur une fille
-        //   (juste indicatif, pas cliquable). Rien sur une campagne seule.
-        // - Droite : "⋯" toujours affiché (même sur une campagne seule) -> ouvre la popup
-        //   "Gérer la famille".
-        private void GridCampaigns_Family_CellPainting(object sender, DataGridViewCellPaintingEventArgs e)
-        {
-            if (e.RowIndex < 0 || _mainForm.dataGridViewCampaigns.Columns[e.ColumnIndex].Name != "Family")
-                return;
-
-            e.PaintBackground(e.ClipBounds, true);
-            e.Handled = true;
-
-            var row = _mainForm.dataGridViewCampaigns.Rows[e.RowIndex];
+            var row = grid.Rows[e.RowIndex];
             string name = row.Cells["Name"].Value?.ToString();
 
             if (DeleteSelectedRowTag.Equals(row.Tag) || string.IsNullOrEmpty(name) || _incompleteOrOrphanNames.Contains(name))
-                return; // ligne "corbeille" ou "problème" : pas de gestion de famille dessus
+                return;
 
-            bool isMaster, isChild, expanded;
-            GetFamilyRole(name, out isMaster, out isChild, out expanded);
+            bool hasWargame = row.Cells[e.ColumnIndex].Tag is bool b && b;
+            Color color = hasWargame ? Color.Black : Color.FromArgb(190, 190, 190);
 
-            int halfWidth = e.CellBounds.Width / 2;
-
-            using (var font = new Font("Segoe UI", 15, FontStyle.Bold))
-            using (var smallFont = new Font("Segoe UI", 13, FontStyle.Bold))
+            using (var font = new Font("Segoe UI", 14, FontStyle.Bold))
             {
-                string leftIcon = isMaster ? (expanded ? "▾ ★" : "▸ ★") : (isChild ? "↳" : "");
-
-                if (!string.IsNullOrEmpty(leftIcon))
-                {
-                    var leftRect = new Rectangle(e.CellBounds.Left, e.CellBounds.Top, halfWidth, e.CellBounds.Height);
-                    TextRenderer.DrawText(e.Graphics, leftIcon, font, leftRect, isChild ? Color.Gray : Color.Black,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                }
-
-                var rightRect = new Rectangle(e.CellBounds.Left + halfWidth, e.CellBounds.Top, e.CellBounds.Width - halfWidth, e.CellBounds.Height);
-                TextRenderer.DrawText(e.Graphics, "⋯", smallFont, rightRect, Color.DimGray,
+                TextRenderer.DrawText(e.Graphics, "🗺", font, e.CellBounds, color,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
         }
 
-        // e.X est relatif à la cellule dans CellMouseClick (comme pour QuickActions).
-        private async void GridCampaigns_Family_CellMouseClickAsync(object sender, DataGridViewCellMouseEventArgs e)
+        // Clic sur l'icône (campaignMaker seulement) : crée le wargame s'il n'existe pas encore, puis ouvre l'éditeur.
+        private void GridCampaigns_Wargame_CellClick(object sender, DataGridViewCellEventArgs e)
         {
-            if (e.Button != MouseButtons.Left || e.RowIndex < 0)
+            var grid = _mainForm.dataGridViewCampaigns;
+
+            if (e.RowIndex < 0 || e.ColumnIndex < 0 || grid.Columns[e.ColumnIndex].Name != "Wargame")
                 return;
 
-            if (_mainForm.dataGridViewCampaigns.Columns[e.ColumnIndex].Name != "Family")
+            if (ParamConf.UserLevel != UserLevel.CampaignMaker)
                 return;
 
-            var row = _mainForm.dataGridViewCampaigns.Rows[e.RowIndex];
+            var row = grid.Rows[e.RowIndex];
             string name = row.Cells["Name"].Value?.ToString();
 
             if (DeleteSelectedRowTag.Equals(row.Tag) || string.IsNullOrEmpty(name) || _incompleteOrOrphanNames.Contains(name))
                 return;
 
-            int halfWidth = _mainForm.dataGridViewCampaigns.Columns["Family"].Width / 2;
-
-            bool isMaster, isChild, expanded;
-            GetFamilyRole(name, out isMaster, out isChild, out expanded);
-
-            if (e.X < halfWidth)
+            if (!DCE_Manager.UserControls.ucCampaign.CampaignHasWargame(name))
             {
-                // Zone gauche : bascule déplié/replié, seulement si c'est un maître.
-                if (!isMaster)
-                    return;
+                string mizPath = Path.Combine(WargameZoneRepository.GetCampaignFolder(name), "Init", "Wargame", "wargame_zone.miz");
 
-                if (expanded)
-                    _expandedMasters.Remove(name);
-                else
-                    _expandedMasters.Add(name);
-
-                await LoadCampaignsAsync(selectCampaignName: name);
-            }
-            else
-            {
-                // Zone droite : ouvre la popup de gestion, pour tout le monde (maître,
-                // fille ou campagne seule - elle peut y être rattachée à une autre).
-                using (var form = new ManageFamily_Form(name))
+                if (!File.Exists(mizPath))
                 {
-                    form.ShowDialog(_mainForm);
+                    MessageBox.Show(
+                        "To create a wargame, first draw its zones in the DCS Mission Editor\r\nand save the mission as:\r\n\r\n" + mizPath,
+                        "Create a wargame", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
                 }
 
-                await LoadCampaignsAsync(selectCampaignName: name);
-            }
-        }
+                var confirm = MessageBox.Show(
+                    "Create a wargame for '" + name + "' ?\r\n\r\nThe zones are read from wargame_zone.miz, then the wargame editor opens.",
+                    "Create a wargame", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
-        private void GridCampaigns_Family_CellMouseMove(object sender, DataGridViewCellMouseEventArgs e)
-        {
-            if (e.RowIndex < 0 || _mainForm.dataGridViewCampaigns.Columns[e.ColumnIndex].Name != "Family")
+                if (confirm != DialogResult.Yes)
+                    return;
+            }
+
+            using (var form = new WargameEditor_Form(name))
             {
-                if (_lastFamilyMouseX >= 0)
-                    _mainForm.dataGridViewCampaigns.Cursor = Cursors.Default;
-                _lastFamilyMouseX = -1;
-                return;
+                form.ShowDialog(_mainForm);
             }
 
-            _lastFamilyMouseX = e.X;
-            _mainForm.dataGridViewCampaigns.Cursor = Cursors.Hand;
-        }
-
-        private void GridCampaigns_Family_CellMouseLeave(object sender, DataGridViewCellEventArgs e)
-        {
-            if (e.ColumnIndex >= 0 && _mainForm.dataGridViewCampaigns.Columns[e.ColumnIndex].Name == "Family")
-            {
-                _mainForm.dataGridViewCampaigns.Cursor = Cursors.Default;
-                _lastFamilyMouseX = -1;
-            }
+            // Mise à jour de la ligne sur place (pas de rechargement de la grid : le clic est encore en cours)
+            bool hasWargame = DCE_Manager.UserControls.ucCampaign.CampaignHasWargame(name);
+            row.Cells["Wargame"].Tag = hasWargame;
+            row.Cells["Wargame"].ToolTipText = hasWargame ? "Edit the wargame of this campaign" : "Create a wargame for this campaign";
+            grid.InvalidateCell(row.Cells["Wargame"]);
         }
 
         // Lance FirstMission.bat / SkipMission.bat / DEBUG_DebriefMission.bat via le GUI
@@ -703,11 +537,16 @@ namespace DCE_Manager
         // par GridCampaigns_CellClick pour ces 3 actions.
         private void EnsureCampaignFilesUpToDate(string name)
         {
+            if (!_scriptsModInstalled)
+                return;   // sans ScriptsMod, pas de fichiers de référence : on ne marque PAS la campagne comme "recalée"
+
             if (!_alreadyUpdated.Add(name))
                 return;
 
             ConfUpdateResult campInitResult = new CampInitUpdater().UpdateCampaign(name);
             ConfUpdateResult confModResult = new ConfModTemplateUpdater().UpdateCampaign(name); // dans cet ordre
+
+            ConfMod_SunTimes.UpdateConfMod(name);   // dawn / dusk d'après le soleil (une fois par session)
 
             if (!_referenceWarningShown &&
                 (campInitResult == ConfUpdateResult.ReferenceMissing || confModResult == ConfUpdateResult.ReferenceMissing))
@@ -721,45 +560,6 @@ namespace DCE_Manager
                     MessageBoxIcon.Warning);
             }
         }
-
-        public void UpdateCampaignSetupColumnVisibility()
-        {
-            bool isCampaignMaker = ParamConf.UserLevel == UserLevel.CampaignMaker;
-
-            if (_mainForm.dataGridViewCampaigns.Columns.Contains("CampaignSetup"))
-            {
-                _mainForm.dataGridViewCampaigns.Columns["CampaignSetup"].Visible = isCampaignMaker;
-            }
-
-            // Export : distribuer une campagne n'a de sens que pour celui qui l'a conçue.
-            if (_mainForm.dataGridViewCampaigns.Columns.Contains("Export"))
-            {
-                _mainForm.dataGridViewCampaigns.Columns["Export"].Visible = isCampaignMaker;
-            }
-        }
-
-        // Lance FirstMission.bat / SkipMission.bat / DEBUG_DebriefMission.bat en tâche de fond
-        // (fenêtre cachée) et pilote l'interaction console (ScriptsMod) via une Form dédiée, au
-        // lieu d'une fenêtre console visible.
-        // luaScriptName : uniquement pour les .bat hors convention BAT_xxx.lua (ex: Debriefing,
-        // qui appelle Debrief_Master.lua directement) - laisser null pour First/Skip.
-        private async Task RunScriptsModInteractiveAsync(string campaignName, string folderPath, string batFileName, string luaScriptName = null)
-        {
-            string batPath = Path.Combine(folderPath, batFileName);
-
-            if (!File.Exists(batPath))
-                return;
-
-            using (var runnerForm = new ScriptsModRunner_Form(batPath, folderPath, campaignName, luaScriptName))
-            {
-                runnerForm.ShowDialog(_mainForm);
-            }
-
-            // Que la mission ait été générée ou que l'utilisateur ait fermé en cours de route,
-            // on rafraîchit la liste (nombre de missions, bouton Skip, icône Debriefing... peuvent avoir changé).
-            await LoadCampaignsAsync(selectCampaignName: campaignName);
-        }
-
 
         private async void GridCampaigns_CellClick(object sender, DataGridViewCellEventArgs e)
         {
@@ -883,6 +683,16 @@ namespace DCE_Manager
                     form.ShowDialog(_mainForm);
                 }
             }
+            else if (columnName == "Triggers")
+            {
+                Utils.FormUtils.LogRegister(Utils.FormUtils.ToTitleCase("Open Triggers for campaign '" + name + "'"));
+
+                using (var form = new Triggers_Form(name))
+                {
+                    form.ShowDialog(_mainForm);
+                }
+                return; // pas d'ouverture du panneau de droite
+            }
             else if (columnName == "Delete")
             {
                 // Suppression groupée : si des lignes "problème" ont leur case Select cochée,
@@ -932,6 +742,11 @@ namespace DCE_Manager
                 Campaign_CLONE_ClickOneEvent(null, null, basePath, name);
                 return;
             }
+            else if (columnName == "Rename")
+            {
+                await RenameCampaignAsync(name);
+                return;
+            }
             else if (columnName == "Family")
             {
                 // Géré entièrement par GridCampaigns_Family_CellMouseClickAsync (CellMouseClick).
@@ -965,106 +780,13 @@ namespace DCE_Manager
             }
 
             // Si on clique sur la colonne "Export"
-            // Empaquette la campagne dans un .zip distribuable (Active/Debug/Debriefing vidés,
-            // Doc et livrées custom selon les cases cochées par l'utilisateur)
-            // Si on clique sur la colonne "Export"
             // Empaquette la campagne dans un .zip distribuable (Active/Debug/Debriefing vides,
             // Doc et livrees custom selon les cases cochees par l'utilisateur)
             else if (columnName == "Export")
             {
-                using (var optionsDlg = new CampaignExportOptions_Form(name))
-                {
-                    if (optionsDlg.ShowDialog(_mainForm) != DialogResult.OK)
-                    {
-                        return;
-                    }
-
-                    bool includeLiveries = optionsDlg.IncludeLiveries;
-                    bool includeDoc = optionsDlg.IncludeDoc;
-
-                    using (var dlg = new SaveFileDialog())
-                    {
-                        dlg.Filter = "Campaign package (*.zip)|*.zip";
-                        dlg.FileName = name + ".zip";
-                        dlg.Title = "Export campaign '" + name + "'";
-
-                        if (dlg.ShowDialog() == DialogResult.OK)
-                        {
-                            List<string> liveryReport = null;
-                            bool cancelled = false;
-
-                            // Compression potentiellement tres longue (livrees = centaines de
-                            // Mo) : sur un thread du pool, sinon le thread UI ne pompe plus les
-                            // messages Windows (ContextSwitchDeadlock, appli figee).
-                            using (var progressForm = new CampaignProgress_Form("Export campaign"))
-                            {
-                                progressForm.Show(_mainForm);
-                                _mainForm.Enabled = false;
-
-                                var progress = new Progress<CampaignProgressInfo>(p => progressForm.UpdateProgress(p));
-                                IProgress<CampaignProgressInfo> reporter = progress;
-                                CancellationToken token = progressForm.Token;
-
-                                try
-                                {
-                                    liveryReport = await Task.Run(() => CampaignExporter.ExportCampaign(
-                                        basePath, name, dlg.FileName, includeLiveries, includeDoc,
-                                        p => reporter.Report(p), token), token);
-                                }
-                                catch (OperationCanceledException)
-                                {
-                                    cancelled = true;
-                                }
-                                catch (Exception ex)
-                                {
-                                    FormUtils.ErrorGeneral_BoxOrLog(ex, "Export campaign", name, true, true);
-                                    _mainForm.Enabled = true;
-                                    return;
-                                }
-                                finally
-                                {
-                                    _mainForm.Enabled = true;
-                                }
-                            }
-
-                            if (cancelled)
-                            {
-                                // Zip partiel inutilisable : on le supprime pour ne pas laisser
-                                // trainer une archive incomplete.
-                                try { if (File.Exists(dlg.FileName)) File.Delete(dlg.FileName); }
-                                catch (Exception ex) { FormUtils.LogRegister("Export annule, suppression du zip partiel impossible : " + ex.Message); }
-
-                                MessageBox.Show("Export cancelled.", "Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                                return;
-                            }
-
-                            // Compte-rendu dans une fenetre selectionnable/copiable : les chemins
-                            // complets sont longs et l'utilisateur doit pouvoir les recuperer.
-                            var warnings = liveryReport.Where(l => !l.StartsWith("Included:")).ToList();
-                            if (warnings.Count > 0)
-                            {
-                                string reportText = "Export done, but:" + Environment.NewLine + Environment.NewLine
-                                                  + string.Join(Environment.NewLine + Environment.NewLine, warnings);
-
-                                using (var reportForm = new CampaignExportReport_Form("Export - livery warnings", reportText))
-                                {
-                                    reportForm.ShowDialog(_mainForm);
-                                }
-                            }
-
-                            // Ouvre l'explorateur sur le dossier de destination, fichier
-                            // selectionne en surbrillance, sans lancer/ouvrir le zip lui-meme.
-                            Process.Start(new ProcessStartInfo()
-                            {
-                                FileName = "explorer.exe",
-                                Arguments = "/select,\"" + dlg.FileName + "\"",
-                                UseShellExecute = true
-                            });
-                        }
-                    }
-                }
-                return; // pas d'ouverture du panneau de droite apres un export, comme Delete/Clone
-            }
+                await CampaignExportOptions_Form.RunExportAsync(_mainForm, basePath, name);
+                return; // pas d'ouverture du panneau de droite apres un export
+            }// pas d'ouverture du panneau de droite apres un export, comme Delete/Clone
 
             // GARDE-FOU (point unique) : si le dossier de la campagne ou son fichier Init a
             // disparu — suppression en cours/récente, dossier déplacé, clonage interrompu...
@@ -1081,899 +803,20 @@ namespace DCE_Manager
             _mainForm.dataGridViewCampaigns.ClearSelection();
             _mainForm.dataGridViewCampaigns.Rows[e.RowIndex].Selected = true;
 
-            // Coche automatiquement Init ou Active selon le nombre de missions jouées
+            // Nombre de missions jouées (colonne Missions de la grille)
             string nbMissionText = _mainForm.dataGridViewCampaigns.Rows[e.RowIndex].Cells["Missions"].Value?.ToString();
 
             int nbMission = 0;
             int.TryParse(nbMissionText, out nbMission);
 
-            // 1. Charger la campagne AVANT
+            // 1. Init ou Active AVANT de charger la campagne, pour que les grilles se chargent directement
+            //    dans le bon mode. Le choix déjà fait par l'utilisateur pour CETTE campagne pendant la session
+            //    est remis tel quel ; sinon défaut : 0 mission = Init, une ou plusieurs = Active.
+            Main_Form.Instance.CampaignView.ApplyOobMode(name, nbMission);
+
+            // 2. Puis charger la campagne
             CampaignEdit1(null, null, folderPath + "\\" + name, name);
-
-            // 2. Ensuite seulement appliquer le state UI
-            if (nbMission <= 0)
-            {
-                Main_Form.Instance.CampaignView.SetOobInitMode(true);
-            }
-            else
-            {
-                Main_Form.Instance.CampaignView.SetOobActiveMode(true);
-            }
         }
-
-        // Charge toutes les campagnes (code existant déplacé ici)
-        // selectCampaignName : après rechargement, sélectionne/scroll sur la ligne portant ce
-        // nom (ex: la campagne qui vient d'être clonée). Prioritaire sur restoreRowIndex.
-        // restoreRowIndex : si selectCampaignName est vide, restaure la vue à peu près là où
-        // elle était (ex: ligne 34 après suppression de la ligne 35), borné à la nouvelle taille
-        // de la grid.
-        // Pas de async : tout le corps est synchrone (accès disque local, remplissage de grid).
-        // On renvoie quand même un Task pour ne rien changer aux appelants qui font "await".
-        public Task LoadCampaignsAsync(string selectCampaignName = null, int? restoreRowIndex = null)
-        {
-            // Different configurations (DCSA/DCSB...) can contain campaigns with the
-            // same folder name; the ConfMod cache is only keyed by that name, so it
-            // must be cleared whenever the campaign list is (re)loaded.
-            ConfModLoader.ClearCache();
-
-            ResetCurrentCampaign();
-
-            _repairableIncompleteNames.Clear();
-            _mainForm.dataGridViewCampaigns.Rows.Clear();
-            _incompleteOrOrphanNames.Clear();
-
-            List<CampaignInfo> campaignUpdateList = new List<CampaignInfo>();
-
-            var LoadCampaigns = Stopwatch.StartNew();
-
-            int nbCampaign = 0;
-
-            string campaignsRoot = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns";
-
-            bool folderCampExists = System.IO.Directory.Exists(campaignsRoot);
-
-            // Classement auto maître/fille (1ère passe seulement, voir CampaignHierarchy) :
-            // doit tourner AVANT la boucle, puisqu'elle a besoin de savoir qui est fille de
-            // qui pour décider quelles lignes masquer.
-            if (folderCampExists)
-                CampaignHierarchy.ClassifyUnknown(Directory.GetDirectories(campaignsRoot).Select(Path.GetFileName));
-
-            // Contenu identique pour toutes les campagnes (dépend seulement de ParamConf) :
-            // calculé UNE FOIS ici, plutôt qu'à chaque itération de la boucle.
-            string textPathBatGlobal = "REM Core or Main DCS ou DCS.beta path, always end the line with \\ \r\n" +
-                "set \"pathDCS=" + ParamConf.PATH_DCS_Root + "\\\"\r\n" +
-                "REM Core or Main DCS ou DCS.beta path, always end the line with \\ \r\n" +
-                "set \"pathSavedGames=" + ParamConf.PATH_SavedGames_DCS + "\\\"\r\n" +
-                "REM DCE ScriptMod version not any / or \\ and no space before and after = \r\n" +
-                "set \"versionPackageICM=" + TestFile.ScriptsMod + "\"\r\n" +
-                "\r\n" +
-                "\r\n" +
-                "REM After each change, You must launch the FirsMission.bat for it to be taken into account.";
-
-            bool canWritePathBat = ParamConf.PATH_DCS_Root != "" & ParamConf.PATH_SavedGames_DCS != "";
-
-            if (folderCampExists)          
-            {
-                var orderedNames = OrderCampaignFoldersForDisplay(Directory.GetDirectories(campaignsRoot).Select(Path.GetFileName));
-
-                foreach (string NameCamp in orderedNames)
-                {
-                    string subFolder = Path.Combine(campaignsRoot, NameCamp);
-
-                    bool folderLocExists = System.IO.Directory.Exists(subFolder);
-
-                    // 🔥 cache local des fichiers (1 lecture max) - APRÈS le dépannage ci-dessus, pour lire
-                    // un camp_init.lua fraîchement créé le cas échéant, pas un fichier absent.
-                    string campInitContent = null;
-                    string campStatusContent = null;
-                    string oobAirContent = null;
-
-                    string pathCampInitFile = subFolder + @"\Init\camp_init.lua";
-                    if (File.Exists(pathCampInitFile))
-                        campInitContent = File.ReadAllText(pathCampInitFile);
-
-                    string pathCampstatusFile = subFolder + @"\Active\camp_status.lua";
-                    if (File.Exists(pathCampstatusFile))
-                        campStatusContent = File.ReadAllText(pathCampstatusFile);
-
-                    string path_oob_air;
-
-                    // Complétude du dossier : les 6 fichiers Init attendus + les 2 .miz + le .cmp.
-                    string initFolder = subFolder + @"\Init\";
-                    string[] requiredInitFiles = RequiredInitFiles;
-
-                    var missingFiles = requiredInitFiles.Where(f => !File.Exists(initFolder + f)).ToList();
-
-                    string[] requiredMissionFiles = { NameCamp + "_first.miz", NameCamp + "_ongoing.miz", NameCamp + ".cmp" };
-                    missingFiles.AddRange(requiredMissionFiles.Where(f => !File.Exists(campaignsRoot + @"\" + f)));
-
-
-                    if (missingFiles.Count > 0)
-                    {
-                        _incompleteOrOrphanNames.Add(NameCamp);
-                        _repairableIncompleteNames.Add(NameCamp); // ce sont les seules lignes où 🔧 sera proposé
-                        AddProblemRow(NameCamp, "Dossier incomplet — manque : " + string.Join(", ", missingFiles));
-                        continue;
-                    }
-
-                    //cherche la version inscrite dans path.bat
-                    string PathBatFile = subFolder + @"\Init\path.bat";
-                    bool fileExistPathBat = File.Exists(PathBatFile);
-
-                    if (fileExistPathBat)
-                    {
-                        if (canWritePathBat)
-                        {
-                            // On ne réécrit que si le contenu a réellement changé (évite une écriture
-                            // disque inutile à chaque affichage de la grid, pour toutes les campagnes).
-                            string existingContent = null;
-                            try { existingContent = File.ReadAllText(PathBatFile); } catch { /* tant pis, on écrira */ }
-
-                            if (existingContent != textPathBatGlobal)
-                            {
-                                System.IO.File.WriteAllText(PathBatFile, textPathBatGlobal);
-                            }
-                        }
-
-                        nbCampaign++;
-
-                        //Cherche la version de la campagne
-                        string VerCamp = "";
-                        string campaignId = "";
-                        string repositoryUrl = "";
-                        if (campInitContent != null)
-                        {
-                            Match match;
-
-                            match = Regex.Match(
-                                campInitContent,
-                                @"(?<!\w)version\s*=\s*""([^""]+)""");
-
-                            if (match.Success)
-                                VerCamp = match.Groups[1].Value;
-
-                            match = Regex.Match(
-                                campInitContent,
-                                @"campaignId\s*=\s*""([^""]+)""");
-
-                            if (match.Success)
-                                campaignId = match.Groups[1].Value;
-
-                            match = Regex.Match(
-                                campInitContent,
-                                @"repositoryUrl\s*=\s*""([^""]+)""");
-
-                            if (match.Success)
-                                repositoryUrl = match.Groups[1].Value;
-                        }
-
-
-                        //Cherche le nombre de mission joué
-                        //['mission'] = 1,
-                        string NbMission = "0";
-                        if (campStatusContent != null)
-                        {
-                            var match = Regex.Match(campStatusContent, @"mission[""']?\]\s*=\s*(\d+)");
-                            if (match.Success)
-                                NbMission = (Int32.Parse(match.Groups[1].Value) - 1).ToString();
-                        }
-
-
-                        //cherche si une campagne doit etre reset a la suite d'un update 
-                        //TODO ? non, il faudra sortir "reset si upadate fait"
-                        var campaignNameTab = new Dictionary<string, string>();
-
-                        //string colorFM = "";
-                        //string colorSM = "";
-                        if (folderLocExists)
-                        {
-
-                            //string path_oob_air = "";
-                            if (Int32.Parse(NbMission) >= 1)
-                                path_oob_air = subFolder + @"\Active\oob_air.lua";
-                            else
-                                path_oob_air = subFolder + @"\Init\oob_air_init.lua";
-
-                            if (File.Exists(path_oob_air))
-                                oobAirContent = File.ReadAllText(path_oob_air);
-
-
-                            string type = "default";
-
-                            if (!string.IsNullOrEmpty(oobAirContent))
-                            {
-                                string content = oobAirContent;
-
-                                // Supprime les commentaires Lua
-                                content = Regex.Replace(content, @"--\[\[.*?\]\]", "", RegexOptions.Singleline);
-                                content = Regex.Replace(content, @"--.*?$", "", RegexOptions.Multiline);
-
-                                // Trouve player = true ou ["player"] = true
-                                Match playerMatch = Regex.Match(
-                                    content,
-                                    @"(?:\[\s*""player""\s*\]|player)\s*=\s*true",
-                                    RegexOptions.IgnoreCase);
-
-                                if (playerMatch.Success)
-                                {
-                                    int playerPos = playerMatch.Index;
-
-                                    // Remonte jusqu'au { du bloc contenant ce player
-                                    int level = 0;
-                                    int blockStart = -1;
-
-                                    for (int i = playerPos; i >= 0; i--)
-                                    {
-                                        if (content[i] == '}')
-                                        {
-                                            level++;
-                                        }
-                                        else if (content[i] == '{')
-                                        {
-                                            if (level == 0)
-                                            {
-                                                blockStart = i;
-                                                break;
-                                            }
-
-                                            level--;
-                                        }
-                                    }
-
-                                    if (blockStart >= 0)
-                                    {
-                                        // Redescend jusqu'à la } correspondante
-                                        level = 1;
-                                        int blockEnd = -1;
-
-                                        for (int i = blockStart + 1; i < content.Length; i++)
-                                        {
-                                            if (content[i] == '{')
-                                                level++;
-                                            else if (content[i] == '}')
-                                                level--;
-
-                                            if (level == 0)
-                                            {
-                                                blockEnd = i;
-                                                break;
-                                            }
-                                        }
-
-                                        if (blockEnd > blockStart)
-                                        {
-                                            string block = content.Substring(blockStart, blockEnd - blockStart + 1);
-
-                                            Match typeMatch = Regex.Match(
-                                                block,
-                                                @"(?:\[\s*""type""\s*\]|type)\s*=\s*""([^""]+)""",
-                                                RegexOptions.IgnoreCase);
-
-                                            if (typeMatch.Success)
-                                                type = typeMatch.Groups[1].Value;
-                                        }
-                                    }
-                                }
-                            }
-
-
-                            //check si plusieurs images par type d'avion existe dans le dossier image
-                            string filePNGbyePlane = (ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + NameCamp + @"\Images\planescreen_" + type + ".png");
-                            string filePNG = (ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + NameCamp + ".png");
-                            string fileBMP = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\" + NameCamp + ".bmp";
-
-                            // Copie l'image spécifique à l'avion vers l'image principale de la campagne.
-                            // Pourquoi : File.Copy utilise l'API native Windows et consomme moins de CPU que CopyTo.
-                            if (File.Exists(filePNGbyePlane))
-                            {
-                                bool needsCopy = true;
-                                try
-                                {
-                                    if (File.Exists(filePNG))
-                                    {
-                                        var srcInfo = new FileInfo(filePNGbyePlane);
-                                        var dstInfo = new FileInfo(filePNG);
-                                        needsCopy = srcInfo.Length != dstInfo.Length || srcInfo.LastWriteTimeUtc != dstInfo.LastWriteTimeUtc;
-                                    }
-                                }
-                                catch { /* en cas de doute, on recopie */ }
-
-                                if (needsCopy)
-                                {
-                                    try
-                                    {
-                                        File.Copy(filePNGbyePlane, filePNG, true);
-                                    }
-                                    catch (IOException)
-                                    {
-                                        // ignore si en cours d'utilisation
-                                    }
-                                }
-
-                                if (File.Exists(fileBMP))
-                                {
-                                    File.Delete(fileBMP);
-                                }
-                            }
-
-
-                            // Image (avec cache)
-                            Image img = null;
-                            string imagePath = filePNG;
-
-                            if (campaignImageCache.ContainsKey(imagePath))
-                            {
-                                img = campaignImageCache[imagePath];
-                            }
-                            else if (File.Exists(imagePath))
-                            {
-                                try
-                                {
-                                    var fileInfo = new FileInfo(imagePath);
-                                    if (fileInfo.Length < 100) // seuil sécurité
-                                    {
-                                        throw new Exception("Image corrompue ou vide : " + imagePath);
-                                    }
-
-                                    if (fileInfo.Length < 100)
-                                    {
-                                        throw new Exception("Image corrompue ou vide : " + imagePath);
-                                    }
-
-                                    for (int i = 0; i < 3; i++)
-                                    {
-                                        try
-                                        {
-                                            using (var fs = new FileStream(imagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                                            using (var temp = Image.FromStream(fs))
-                                            {
-                                                img = new Bitmap(temp);
-                                            }
-                                            break;
-                                        }
-                                        catch (IOException)
-                                        {
-                                            System.Threading.Thread.Sleep(50);
-                                        }
-                                    }
-
-                                    if (img == null)
-                                    {
-                                        throw new Exception("Impossible de charger l'image après plusieurs tentatives : " + imagePath);
-                                    }
-
-                                    campaignImageCache[imagePath] = img;
-                                }
-                                catch (Exception ex)
-                                {
-                                    throw new Exception("Erreur lors du chargement de l'image : " + imagePath, ex);
-                                }
-                            }
-
-                            // Ajout dans le DataGridView
-                            campaignUpdateList.Add(
-                                new CampaignInfo()
-                                {
-                                    Name = NameCamp,
-                                    CampaignId = campaignId,
-                                    RepositoryUrl = repositoryUrl,
-                                    LocalVersion = VerCamp,
-                                    Folder = subFolder
-                                });
-
-                            // Fille dont le maître n'est pas déplié : elle compte quand même
-                            // dans nbCampaign (déjà fait plus haut) et dans campaignUpdateList
-                            // (mise à jour possible même masquée), mais pas de ligne dans la grid.
-                            bool isHiddenChild = CampaignHierarchy.IsChild(NameCamp) &&
-                                !_expandedMasters.Contains(CampaignHierarchy.ResolveMaster(NameCamp));
-
-                            if (isHiddenChild)
-                                continue;
-
-                            // Le bouton Skip ne doit être visible que si au moins une mission a été jouée
-                            int nbMissionParsed;
-                            int.TryParse(NbMission, out nbMissionParsed);
-
-                            // Détecte un debrief en attente : fichiers de transition écrits par
-                            // EventsTracker.lua en fin de mission, supprimés par DEBRIEF_Master.lua
-                            // une fois traités. Encore là -> le debrief n'a pas (ou pas complètement)
-                            // tourné, on permet de le relancer à la main.
-                            bool debriefPending =
-                                File.Exists(Path.Combine(subFolder, "camp_status.lua")) &&
-                                File.Exists(Path.Combine(subFolder, "MissionEventsLog.lua")) &&
-                                File.Exists(Path.Combine(subFolder, "scen_destroyed.lua")) &&
-                                File.Exists(Path.Combine(subFolder, "zoneSAR.lua"));
-
-                            _mainForm.dataGridViewCampaigns.Rows.Add(
-                                null,       // Clone (bouton)
-                                img,        // Image
-                                NameCamp,   // Name
-                                null,       // Folder
-                                null,       // Export (bouton, texte fixe)
-                                VerCamp,    // Version
-                                NbMission,  // Missions
-                                type,       // Aircraft
-                                null,       // QuickActions (dessinée à la main, voir CellPainting)
-                                null,       // Parameters
-                                null        // CampaignSetup
-                            );
-
-                            int rowIndex = _mainForm.dataGridViewCampaigns.Rows.Count - 1;
-
-                            // Case à cocher disponible sur toutes les lignes, campagnes normales
-                            // comprises (et pas seulement les lignes "problème").
-                            _mainForm.dataGridViewCampaigns.Rows[rowIndex].Cells["Select"].Value = false;
-
-                            _mainForm.dataGridViewCampaigns.Rows[rowIndex].Cells["DebriefPending"].Value = debriefPending ? "1" : "";
-                        }
-
-                      
-                    }
-                }
-
-            }
-
-            // ----- Fichiers orphelins à la racine de Campaigns\ -----
-            // .miz / .cmp / .png dont le nom de base ne correspond à AUCUN dossier de campagne
-            // (existant ou déjà signalé incomplet ci-dessus). Reliquat probable d'une suppression
-            // ou d'un clonage qui s'est mal terminé.
-            if (folderCampExists)
-            {
-                var orphanFiles = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (string file in Directory.GetFiles(campaignsRoot))
-                {
-                    string ext = Path.GetExtension(file).ToLowerInvariant();
-                    if (ext != ".miz" && ext != ".cmp" && ext != ".png")
-                        continue;
-
-                    string baseName = Path.GetFileNameWithoutExtension(file);
-
-                    if (baseName.EndsWith("_first", StringComparison.OrdinalIgnoreCase))
-                        baseName = baseName.Substring(0, baseName.Length - "_first".Length);
-                    else if (baseName.EndsWith("_ongoing", StringComparison.OrdinalIgnoreCase))
-                        baseName = baseName.Substring(0, baseName.Length - "_ongoing".Length);
-
-                    // Un dossier existe pour ce nom (complet, ou déjà listé comme incomplet
-                    // juste au-dessus) : ce n'est pas un orphelin isolé, pas de ligne en plus.
-                    if (Directory.Exists(campaignsRoot + @"\" + baseName))
-                        continue;
-
-                    if (!orphanFiles.ContainsKey(baseName))
-                        orphanFiles[baseName] = new List<string>();
-
-                    orphanFiles[baseName].Add(Path.GetFileName(file));
-                }
-
-                foreach (var kvp in orphanFiles)
-                {
-                    _incompleteOrOrphanNames.Add(kvp.Key);
-                    AddProblemRow(kvp.Key, "Fichier(s) orphelin(s) : " + string.Join(", ", kvp.Value));
-                }
-            }
-
-            InstalledCampaignCount = nbCampaign;
-            IncompleteOrOrphanCount = _incompleteOrOrphanNames.Count;
-
-            _mainForm.UpdateInstalledCampaignsLabel(nbCampaign);
-
-            // Dernière ligne de la grid : la corbeille de suppression groupée.
-            AddDeleteSelectedRow();
-
-            LoadCampaigns.Stop();
-            FormUtils.LogRegister($"LoadCampaigns : {LoadCampaigns.ElapsedMilliseconds} ms");
-
-            // Repositionne la vue : priorité au nom (ex: campagne fraîchement clonée), sinon
-            // on retombe à peu près là où on était avant le rechargement (ex: suppression).
-            if (!string.IsNullOrEmpty(selectCampaignName))
-            {
-                for (int i = 0; i < _mainForm.dataGridViewCampaigns.Rows.Count; i++)
-                {
-                    string rowName = _mainForm.dataGridViewCampaigns.Rows[i].Cells["Name"].Value?.ToString();
-                    if (string.Equals(rowName, selectCampaignName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        SelectAndScrollToRow(i);
-                        break;
-                    }
-                }
-            }
-            else if (restoreRowIndex.HasValue)
-            {
-                int target = Math.Min(restoreRowIndex.Value, _mainForm.dataGridViewCampaigns.Rows.Count - 1);
-                if (target >= 0)
-                {
-                    SelectAndScrollToRow(target);
-                }
-            }
-
-            return Task.CompletedTask;
-
-        }
-
-        // Sélectionne une ligne et essaie de la centrer dans la vue visible.
-        private void SelectAndScrollToRow(int rowIndex)
-        {
-            if (rowIndex < 0 || rowIndex >= _mainForm.dataGridViewCampaigns.Rows.Count)
-                return;
-
-            _mainForm.dataGridViewCampaigns.ClearSelection();
-            _mainForm.dataGridViewCampaigns.Rows[rowIndex].Selected = true;
-            _mainForm.dataGridViewCampaigns.CurrentCell = _mainForm.dataGridViewCampaigns.Rows[rowIndex].Cells[0];
-
-            try
-            {
-                int visibleRows = _mainForm.dataGridViewCampaigns.DisplayedRowCount(false);
-                int firstRow = Math.Max(0, rowIndex - visibleRows / 2);
-                _mainForm.dataGridViewCampaigns.FirstDisplayedScrollingRowIndex =
-                    Math.Min(firstRow, _mainForm.dataGridViewCampaigns.Rows.Count - 1);
-            }
-            catch
-            {
-                // Pas critique si le calcul de défilement échoue (ex: grid pas encore affichée).
-            }
-        }
-
-        // Ajoute une ligne "problème" (dossier incomplet ou fichier orphelin) dans la grid.
-        // Name reste le nom exact (dossier ou base de fichier) : GridCampaigns_CellClick
-        // reconstruit folderPath à partir de ce nom, donc Delete doit pouvoir s'en servir tel quel.
-        private void AddProblemRow(string name, string reason)
-        {
-            _mainForm.dataGridViewCampaigns.Rows.Add(
-                null,           // Clone
-                null,           // Image
-                name,           // Name
-                null,           // Folder
-                null,           // Export (bouton, texte fixe)
-                "",             // Version
-                "",             // Missions
-                "⚠ " + reason,  // Aircraft (utilisée ici comme colonne de statut)
-                null,           // QuickActions
-                null,           // Parameters
-                null            // CampaignSetup
-            );
-
-            int rowIndex = _mainForm.dataGridViewCampaigns.Rows.Count - 1;
-            _mainForm.dataGridViewCampaigns.Rows[rowIndex].Cells["Select"].Value = false;
-            _mainForm.dataGridViewCampaigns.Rows[rowIndex].Cells["DebriefPending"].Value = "";
-            _mainForm.dataGridViewCampaigns.Rows[rowIndex].DefaultCellStyle.ForeColor = Color.DarkRed;
-        }
-
-        // Compte-rendu d'une suppression : ce qui a été fait, ce qui a bloqué.
-        private class DeleteOutcome
-        {
-            public int DeletedCount;
-            public List<string> LockedFiles = new List<string>();
-            public bool FolderRemoved = true; // true aussi si aucun dossier n'existait (fichier orphelin seul)
-            public string FolderRemovalError;
-        }
-
-        // Supprime le dossier d'une campagne et ses fichiers associés (mission .miz, .cmp,
-        // image .png) à partir de son nom et de son folderPath. Marche aussi pour un fichier
-        // orphelin sans dossier (folderPath n'existe simplement pas, ignoré).
-        // Async pour ne pas geler l'UI pendant les tentatives (voir TryDeleteFileWithRetryAsync).
-        private async Task<DeleteOutcome> DeleteCampaignFilesAndFolderAsync(string name, string folderPath)
-        {
-            var outcome = new DeleteOutcome();
-
-            List<string> filesToDelete = Directory.Exists(folderPath)
-                ? Directory.GetFiles(folderPath, "*", SearchOption.AllDirectories).ToList()
-                : new List<string>();
-
-            string parentFolder = Path.GetDirectoryName(folderPath) ?? "";
-            string baseName = name;
-
-            HashSet<string> expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                baseName,
-                baseName + "_first",
-                baseName + "_ongoing"
-            };
-
-            var extraFiles = Directory.GetFiles(parentFolder)
-                .Where(f => expected.Contains(Path.GetFileNameWithoutExtension(f)))
-                .ToList();
-
-            filesToDelete.AddRange(extraFiles);
-
-            // IMPORTANT : un verrou de fichier est souvent transitoire (DCS qui vient de se
-            // fermer, antivirus qui scanne au mauvais moment...) et se lève en une fraction de
-            // seconde. On retente plusieurs fois par fichier avant d'abandonner, on supprime
-            // tout ce qui est possible, et on renvoie PRÉCISÉMENT ce qui reste bloqué — au lieu
-            // du message générique de Directory.Delete qui ne cite que le dossier racine.
-            foreach (string file in filesToDelete.Where(File.Exists))
-            {
-                if (await TryDeleteFileWithRetryAsync(file))
-                {
-                    outcome.DeletedCount++;
-                }
-                else
-                {
-                    outcome.LockedFiles.Add(file);
-                }
-            }
-
-            // Retire le dossier (normalement vide à ce stade, ou avec juste des sous-dossiers
-            // vides) s'il en reste un. IMPORTANT : avant, un échec ici était juste loggé dans un
-            // fichier, sans que l'utilisateur ne voie jamais rien — d'où l'ajout de
-            // FolderRemoved/FolderRemovalError, repris dans le compte-rendu affiché.
-            if (Directory.Exists(folderPath))
-            {
-                try
-                {
-                    Directory.Delete(folderPath, true);
-                }
-                catch (Exception exDir)
-                {
-                    outcome.FolderRemoved = false;
-                    outcome.FolderRemovalError = exDir.Message;
-                    FormUtils.LogRegister($"Suppression de '{folderPath}' : le dossier n'a pas pu être retiré ({exDir.Message}).");
-                }
-            }
-
-            CampaignHierarchy.OnCampaignDeleted(name);
-
-            return outcome;
-        }
-
-        // Retente la suppression d'un fichier avant d'abandonner.
-        // Pourquoi : un verrou (antivirus, DCS qui vient de libérer le fichier...) est souvent
-        // transitoire et se lève en une fraction de seconde ; ça évite de bloquer toute une
-        // suppression pour un verrou qui n'existe déjà plus une demi-seconde après.
-        // Task.Delay (pas Thread.Sleep) : laisse l'UI répondre (curseur sablier, pas de "ne
-        // répond pas") pendant l'attente au lieu de geler le thread principal.
-        private async Task<bool> TryDeleteFileWithRetryAsync(string file, int attempts = 3, int delayMs = 400)
-        {
-            for (int i = 0; i < attempts; i++)
-            {
-                try
-                {
-                    if (File.Exists(file))
-                    {
-                        File.SetAttributes(file, FileAttributes.Normal); // au cas où le fichier serait en lecture seule
-                        File.Delete(file);
-                    }
-                    return true;
-                }
-                catch (IOException)
-                {
-                    if (i < attempts - 1)
-                        await Task.Delay(delayMs);
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    if (i < attempts - 1)
-                        await Task.Delay(delayMs);
-                }
-            }
-
-            return false;
-        }
-
-        // Compte-rendu (en anglais) affiché après une suppression simple ou groupée : ce qui a
-        // été supprimé avec succès, et le détail de ce qui a bloqué (fichiers verrouillés,
-        // dossier non retiré). Toujours affiché, même en cas de succès complet.
-        // Ajoute la dernière ligne de la grid : celle qui porte l'icône corbeille de suppression
-        // groupée. Appelée en fin de LoadCampaignsAsync, une fois toutes les campagnes ajoutées.
-        private void AddDeleteSelectedRow()
-        {
-            var grid = _mainForm.dataGridViewCampaigns;
-
-            grid.Rows.Add();
-            int rowIndex = grid.Rows.Count - 1;
-            var row = grid.Rows[rowIndex];
-
-            row.Tag = DeleteSelectedRowTag;
-            row.Height = 34;
-
-            // On vide les autres colonnes bouton (Clone, Folder, First, Parameters,
-            // CampaignSetup) et la case à cocher : sur cette ligne, seule la corbeille agit.
-            foreach (string colName in new[] { "Clone", "Folder", "Export", "QuickActions", "Parameters", "CampaignSetup", "Select" })
-            {
-                if (grid.Columns.Contains(colName))
-                {
-                    row.Cells[colName] = new DataGridViewTextBoxCell();
-                    row.Cells[colName].Value = "";
-                    row.Cells[colName].ReadOnly = true;
-                }
-            }
-
-            row.DefaultCellStyle.BackColor = Color.WhiteSmoke;
-            row.DefaultCellStyle.ForeColor = Color.DimGray;
-
-            UpdateDeleteSelectedRow();
-        }
-
-        // Retrouve la ligne corbeille, ou null si elle n'existe pas (encore).
-        private DataGridViewRow GetDeleteSelectedRow()
-        {
-            foreach (DataGridViewRow row in _mainForm.dataGridViewCampaigns.Rows)
-            {
-                if (DeleteSelectedRowTag.Equals(row.Tag))
-                    return row;
-            }
-
-            return null;
-        }
-
-        // Lignes actuellement cochées dans la grid.
-        private List<(int RowIndex, string Name, string FolderPath)> GetCheckedRows()
-        {
-            string basePath = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns\";
-            var checkedRows = new List<(int RowIndex, string Name, string FolderPath)>();
-
-            foreach (DataGridViewRow row in _mainForm.dataGridViewCampaigns.Rows)
-            {
-                if (row.IsNewRow) continue;
-                if (DeleteSelectedRowTag.Equals(row.Tag)) continue;
-
-                if (row.Cells["Select"].Value is bool isChecked && isChecked)
-                {
-                    string rowName = row.Cells["Name"].Value?.ToString();
-                    if (!string.IsNullOrEmpty(rowName))
-                    {
-                        checkedRows.Add((row.Index, rowName, Path.Combine(basePath, rowName)));
-                    }
-                }
-            }
-
-            return checkedRows;
-        }
-
-        // Supprime toutes les lignes cochées, avec confirmation, sablier et compte-rendu.
-        // Appelée par la corbeille de la dernière ligne et par la colonne Delete.
-        private async Task DeleteSelectedRowsAsync()
-        {
-            var checkedRows = GetCheckedRows();
-
-            if (checkedRows.Count == 0)
-            {
-                MessageBox.Show(
-                    "No item selected. Tick the boxes in the last column first.",
-                    "Delete selected",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
-                return;
-            }
-
-            // IMPORTANT : les cases sont désormais disponibles sur TOUTES les lignes, donc une
-            // suppression groupée peut emporter de vraies campagnes. On liste les noms dans la
-            // confirmation plutôt qu'un simple compte, pour éviter la mauvaise surprise.
-            string namesPreview = string.Join("\r\n", checkedRows.Take(15).Select(r => "  - " + r.Name));
-            if (checkedRows.Count > 15)
-                namesPreview += "\r\n  ... and " + (checkedRows.Count - 15) + " more";
-
-            var confirmBulk = MessageBox.Show(
-                "Delete " + checkedRows.Count + " selected item(s) ?\r\n\r\n" + namesPreview,
-                "Confirm",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning
-            );
-
-            if (confirmBulk != DialogResult.Yes)
-                return;
-
-            int minRowIndex = checkedRows.Min(r => r.RowIndex);
-            var results = new List<(string Name, DeleteOutcome Outcome)>();
-
-            // Curseur sablier : les tentatives sur fichier verrouillé peuvent prendre quelques
-            // secondes (surtout à plusieurs éléments) ; sans ça, l'appli paraît figée.
-            _mainForm.Cursor = Cursors.WaitCursor;
-            try
-            {
-                foreach (var item in checkedRows)
-                {
-                    DeleteOutcome outcome = await DeleteCampaignFilesAndFolderAsync(item.Name, item.FolderPath);
-                    results.Add((item.Name, outcome));
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Error: " + ex.Message);
-            }
-            finally
-            {
-                _mainForm.Cursor = Cursors.Default;
-            }
-
-            if (results.Count > 0)
-            {
-                ShowDeleteReport(results);
-            }
-
-            await LoadCampaignsAsync(restoreRowIndex: minRowIndex);
-        }
-
-        // Met à jour le libellé de la ligne corbeille selon le nombre de cases cochées.
-        private void UpdateDeleteSelectedRow()
-        {
-            var row = GetDeleteSelectedRow();
-
-            if (row == null)
-                return;
-
-            int count = GetCheckedRows().Count;
-
-            row.Cells["Aircraft"].Value = count > 0
-                ? "Delete " + count + " selected item(s)  →"
-                : "Tick boxes to select items, then click the bin  →";
-        }
-
-        private void ShowDeleteReport(List<(string Name, DeleteOutcome Outcome)> results)
-        {
-            var problems = results.Where(r => r.Outcome.LockedFiles.Count > 0 || !r.Outcome.FolderRemoved).ToList();
-            int fullySuccessful = results.Count - problems.Count;
-
-            var sb = new StringBuilder();
-
-            if (results.Count == 1)
-            {
-                var r = results[0];
-
-                if (problems.Count == 0)
-                {
-                    sb.AppendLine("'" + r.Name + "' deleted successfully (" + r.Outcome.DeletedCount + " file(s) removed).");
-                }
-                else
-                {
-                    sb.AppendLine("'" + r.Name + "' : " + r.Outcome.DeletedCount + " file(s) deleted.");
-
-                    if (r.Outcome.LockedFiles.Count > 0)
-                    {
-                        sb.AppendLine();
-                        sb.AppendLine(r.Outcome.LockedFiles.Count + " file(s) still in use (not deleted):");
-                        foreach (string f in r.Outcome.LockedFiles)
-                            sb.AppendLine("  - " + Path.GetFileName(f));
-                    }
-
-                    if (!r.Outcome.FolderRemoved)
-                    {
-                        sb.AppendLine();
-                        sb.AppendLine("The campaign folder itself could not be removed: " + r.Outcome.FolderRemovalError);
-                    }
-
-                    sb.AppendLine();
-                    sb.AppendLine("Close DCS (and the mission editor), then try again.");
-                }
-            }
-            else
-            {
-                sb.AppendLine(fullySuccessful + " of " + results.Count + " item(s) deleted successfully.");
-
-                if (problems.Count > 0)
-                {
-                    sb.AppendLine();
-                    sb.AppendLine(problems.Count + " item(s) could not be fully removed:");
-
-                    foreach (var r in problems)
-                    {
-                        sb.Append("  - " + r.Name);
-
-                        if (r.Outcome.LockedFiles.Count > 0)
-                        {
-                            sb.Append(" : " + r.Outcome.LockedFiles.Count + " file(s) still in use (" +
-                                string.Join(", ", r.Outcome.LockedFiles.Select(Path.GetFileName)) + ")");
-                        }
-
-                        if (!r.Outcome.FolderRemoved)
-                        {
-                            sb.Append(" — folder not removed (" + r.Outcome.FolderRemovalError + ")");
-                        }
-
-                        sb.AppendLine();
-                    }
-
-                    sb.AppendLine();
-                    sb.AppendLine("Close DCS (and the mission editor), then try again.");
-                }
-            }
-
-            MessageBox.Show(
-                sb.ToString(),
-                "Delete report",
-                MessageBoxButtons.OK,
-                problems.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
-        }
-
 
         public void Campaign_CLONE_ClickOneEvent(object sender, EventArgs e, string path, string OldNameCamp)
         {
@@ -2025,8 +868,10 @@ namespace DCE_Manager
 
             Main_Form.Instance.CampaignView.EnableSaveButton(show_A);
             Main_Form.Instance.CampaignView.EnableResetButton(show_A);
-            Main_Form.Instance.CampaignView.SetOobInitMode(show_A);
-            Main_Form.Instance.CampaignView.SetOobActiveMode(show_A);
+
+            // Les radios Init/Active sont seulement grisés ou non : leur valeur ne change JAMAIS ici
+            // (elle est décidée par ApplyOobMode à l'ouverture de la campagne, puis par l'utilisateur).
+            Main_Form.Instance.CampaignView.EnableOobRadios(show_A);
 
             _mainForm.CampaignView.ShowCampaignName(show_B);
         }
@@ -2115,12 +960,6 @@ namespace DCE_Manager
                     ParamConf.PATH_SavedGames_DCS,
                     campaign);
 
-                //FormUtils.LogRegister("FormMain Campaign installed RefreshCampaignUpdates()");
-
-                //await _mainForm.campaignUpdater.RefreshCampaignUpdates(
-                //    _mainForm.CampaignDataGridView,
-                //    _mainForm.textBox_SavedGames.Text);
-
                 FormUtils.LogRegister("FormMain Campaign installed - rafraîchissement local (sans requête GitHub)");
 
                 _mainForm.campaignUpdater.RefreshCampaignUpdatesLocalOnly(
@@ -2179,6 +1018,7 @@ namespace DCE_Manager
             Main_Form.Instance.ShowHome();
 
             ParamCampaignSelected.NameCampaign = "";
+            Main_Form.Instance.CampaignView.RefreshWargameTab("");
 
             CurrentCampaignEdit = null;
             UpdateCampaignButtonsVisibility();
@@ -2201,156 +1041,6 @@ namespace DCE_Manager
 
         }
 
-        // contextLabel : permet de réutiliser cette méthode ailleurs (ex: après un Import)
-        // sans que le message final ne parle à tort de "Repair".
-        internal async Task RepairCampaignAsync(string name, string contextLabel = "Repair")
-        {
-            Utils.FormUtils.LogRegister(contextLabel + " demandé pour la campagne '" + name + "'");
-
-            string campaignsRoot = ParamConf.PATH_SavedGames_DCS + @"\Mods\tech\DCE\Missions\Campaigns";
-            string folderPath = Path.Combine(campaignsRoot, name);
-            string initFolderPath = Path.Combine(folderPath, "Init");
-
-            var report = new List<string>();
-
-            // camp_init.lua / conf_mod.lua : créés depuis la référence s'ils sont absents,
-            // sinon simplement recalés (voir CampInitUpdater / ConfModTemplateUpdater).
-            bool campInitExistedBefore = File.Exists(new CampInitUpdater().GetCampInitPath(name));
-            bool confModExistedBefore = File.Exists(new ConfModLoader().GetConfModPath(name));
-
-            ConfUpdateResult campInitResult = new CampInitUpdater().UpdateCampaign(name);
-            ConfUpdateResult confModResult = new ConfModTemplateUpdater().UpdateCampaign(name); // dans cet ordre
-
-            report.Add(DescribeResult("camp_init.lua", campInitExistedBefore, campInitResult));
-            report.Add(DescribeResult("conf_mod.lua", confModExistedBefore, confModResult));
-
-            // path.bat : toujours régénéré si les chemins DCS sont configurés, absent ou pas.
-            string pathBatFile = Path.Combine(initFolderPath, "path.bat");
-            bool pathBatExistedBefore = File.Exists(pathBatFile);
-
-            if (ParamConf.PATH_DCS_Root != "" && ParamConf.PATH_SavedGames_DCS != "")
-            {
-                string textPathBat = "REM Core or Main DCS ou DCS.beta path, always end the line with \\ \r\n" +
-                               "set \"pathDCS=" + ParamConf.PATH_DCS_Root + "\\\"\r\n" +
-                               "REM Core or Main DCS ou DCS.beta path, always end the line with \\ \r\n" +
-                               "set \"pathSavedGames=" + ParamConf.PATH_SavedGames_DCS + "\\\"\r\n" +
-                               "REM DCE ScriptMod version not any / or \\ and no space before and after = \r\n" +
-                               "set \"versionPackageICM=" + TestFile.ScriptsMod + "\"\r\n" +
-                               "\r\n" +
-                               "\r\n" +
-                               "REM After each change, You must launch the FirsMission.bat for it to be taken into account.";
-
-                Directory.CreateDirectory(initFolderPath); // au cas où même le dossier Init aurait disparu
-                File.WriteAllText(pathBatFile, textPathBat);
-                report.Add("path.bat: " + (pathBatExistedBefore ? "regenerated" : "created"));
-            }
-            else
-            {
-                report.Add("path.bat: not regenerated (DCS / Saved Games paths not configured in Options)");
-            }
-
-            // .cmp : la convention de nommage est fixe (nameCamp_first.miz / nameCamp_ongoing.miz),
-            // donc on peut l'écrire même si les .miz manquent encore - requiredMissionFiles continue
-            // de les signaler séparément.
-            bool cmpExistedBefore = File.Exists(Path.Combine(campaignsRoot, name + ".cmp"));
-            CampaignRepair.TryRepairCmpFile(campaignsRoot, name);
-            report.Add(".cmp: " + (cmpExistedBefore ? "already present" : "created (references " + name + "_first.miz / " + name + "_ongoing.miz)"));
-
-            // .png : jamais bloquant, juste un visuel de secours.
-            bool pngExistedBefore = File.Exists(Path.Combine(campaignsRoot, name + ".png"));
-            CampaignRepair.TryRepairPictureFile(campaignsRoot, name);
-            report.Add(".png: " + (pngExistedBefore ? "already present" : "placeholder image created"));
-
-            if (campInitResult == ConfUpdateResult.ReferenceMissing || confModResult == ConfUpdateResult.ReferenceMissing)
-            {
-                report.Add("");
-                report.Add("⚠ UTIL_REF_conf_mod.lua and/or UTIL_REF_camp_init.lua could not be found in ScriptsMod - please update ScriptsMod.");
-            }
-
-            // .miz manquants : on ne les régénère QUE si base_mission.miz existe (c'est le vrai
-            // template, voir discussion précédente). Approche simple, choisie par Miguel : on
-            // vide Active/ (First Mission n'en a pas besoin pour tourner, mais il la repeuple
-            // lui-même - nécessaire ensuite pour que Skip Mission puisse générer _ongoing.miz),
-            // puis on enchaîne First Mission et Skip Mission. Confirmation obligatoire : vider
-            // Active/ efface toute progression déjà présente.
-            bool hasBaseMission = File.Exists(Path.Combine(initFolderPath, "base_mission.miz"));
-            bool firstMizMissing = !File.Exists(Path.Combine(campaignsRoot, name + "_first.miz"));
-            bool ongoingMizMissing = !File.Exists(Path.Combine(campaignsRoot, name + "_ongoing.miz"));
-
-            report.Add("");
-            report.Add("base_mission.miz: " + (hasBaseMission ? "found" : "not found"));
-
-            if ((firstMizMissing || ongoingMizMissing) && hasBaseMission)
-            {
-                var confirm = MessageBox.Show(
-                    "The mission files for '" + name + "' are missing, but the base mission template (base_mission.miz) is present.\n\n" +
-                    "DCE_Manager can generate them now by clearing the Active folder and running First Mission, then Skip Mission.\n\n" +
-                    "WARNING: this will erase any saved progress currently in the Active folder for this campaign.\n\n" +
-                    "Generate the missing missions now?",
-                    "Generate missing missions — " + name,
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Warning);
-
-                if (confirm == DialogResult.Yes)
-                {
-                    string activeFolderPath = Path.Combine(folderPath, "Active");
-
-                    if (Directory.Exists(activeFolderPath))
-                    {
-                        foreach (string file in Directory.GetFiles(activeFolderPath, "*", SearchOption.AllDirectories))
-                        {
-                            try { File.Delete(file); }
-                            catch (IOException) { /* fichier verrouillé, tant pis, on continue */ }
-                        }
-                    }
-
-                    report.Add("Active folder cleared.");
-                    report.Add("Generating missions from base_mission.miz...");
-
-                    Saver_TargetList_Wargame.WriteInitialFormations(name);
-                    await RunScriptsModInteractiveAsync(name, folderPath, "FirstMission.bat");
-
-                    WargameEngineLosses.ProcessBeforeMission(name);
-                    Saver_TargetList_Wargame.WriteNewActiveFormations(name);
-                    await RunScriptsModInteractiveAsync(name, folderPath, "SkipMission.bat");
-                }
-            }
-
-            _alreadyUpdated.Add(name); // évite de refaire ce travail juste après, au premier clic normal
-
-            await LoadCampaignsAsync(selectCampaignName: name); // recharge la grid ET se repositionne dessus
-
-            // Ce qui reste manquant après coup - fichiers propres à la campagne qu'on ne sait
-            // jamais régénérer, ou .miz que tu as refusé de générer.
-            var stillMissing = RequiredInitFiles.Where(f => !File.Exists(Path.Combine(initFolderPath, f))).ToList();
-
-            string[] requiredMissionFiles = { name + "_first.miz", name + "_ongoing.miz", name + ".cmp" };
-            stillMissing.AddRange(requiredMissionFiles.Where(f => !File.Exists(Path.Combine(campaignsRoot, f))));
-
-            if (stillMissing.Count > 0)
-            {
-                report.Add("");
-                report.Add("⚠ Still missing, cannot be repaired automatically: " + string.Join(", ", stillMissing));
-            }
-
-            MessageBox.Show(
-                string.Join("\r\n", report),
-                (stillMissing.Count > 0 ? "Partial " + contextLabel.ToLowerInvariant() + " — " : contextLabel + " complete — ") + name,
-                MessageBoxButtons.OK,
-                stillMissing.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
-        }
-
-        private static string DescribeResult(string fileLabel, bool existedBefore, ConfUpdateResult result)
-        {
-            if (result == ConfUpdateResult.ReferenceMissing)
-                return fileLabel + ": not regenerated (reference file missing in ScriptsMod)";
-
-            if (result == ConfUpdateResult.MergeAborted)
-                return fileLabel + ": merge failed, local file left unchanged";
-
-            return fileLabel + ": " + (existedBefore ? "checked / updated if needed" : "created from reference template");
-        }
-
         // Sélectionne et fait défiler la grid jusqu'à la ligne de cette campagne, après un
         // rechargement complet (LoadCampaignsAsync vide et reconstruit toutes les lignes).
         private void SelectAndScrollToCampaignRow(string name)
@@ -2367,7 +1057,6 @@ namespace DCE_Manager
                 }
             }
         }
-
 
     }
 }

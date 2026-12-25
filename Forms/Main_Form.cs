@@ -50,10 +50,12 @@ namespace DCE_Manager
         private string _cachedOvGmePath;
         private Updater_ScriptsMod scriptsModUpdater;
         private Updater_DCEManager dceManagerUpdater;
-        private Updater_News newsUpdater;
+        private Updater_Catalog catalogUpdater;
         private ucHome homeView;
 
         private ucCampaign campaignView;
+
+        private ucLiveries liveriesView;
 
         public ucCampaign CampaignView
         {
@@ -90,6 +92,44 @@ namespace DCE_Manager
 
             InitializeComponent();
 
+            // Onglet de gauche "Liveries" : seulement pour le CampaignMaker
+            int liveriesTabIndex = tabControl_LEFT.TabPages.IndexOf(tabPageLeft_Liveries);
+            Action showLiveriesTab = () =>
+            {
+                bool maker = ParamConf.UserLevel >= UserLevel.CampaignMaker;
+                bool shown = tabControl_LEFT.TabPages.Contains(tabPageLeft_Liveries);
+
+                if (maker && !shown)
+                    tabControl_LEFT.TabPages.Insert(Math.Min(liveriesTabIndex, tabControl_LEFT.TabPages.Count), tabPageLeft_Liveries);
+                else if (!maker && shown)
+                {
+                    if (tabControl_LEFT.SelectedTab == tabPageLeft_Liveries)
+                        tabControl_LEFT.SelectedTab = tabPageLeft_Campaigns;
+
+                    tabControl_LEFT.TabPages.Remove(tabPageLeft_Liveries);
+                }
+            };
+            but_Level_CampMaker.Click += (s, e) => showLiveriesTab();
+            but_level_User.Click += (s, e) => showLiveriesTab();
+            Shown += (s, e) => showLiveriesTab();
+
+            TextChanged += (s, e) => { if (Text != "DCE_Manager - Validated by GC-22") Text = "DCE_Manager - Validated by GC-22"; };     // titre fixe, quel que soit l'endroit qui écrit le titre (le nom de la config n'y est plus)
+
+            //// Barre du haut : suit la largeur de la fenêtre, le combo Config reste collé à droite
+            //panel_top.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            //label_Config.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            //comboBox_Config.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            //but_Configuration_Edit.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+
+            //// La fenêtre démarre toujours à la taille de l'écran, quelle que soit l'échelle Windows
+            //this.Load += (s, e) => { this.WindowState = FormWindowState.Maximized; };
+
+            // La partie gauche prend la place qui reste entre elle et le panneau de droite
+            this.Resize += (s, e) => AjusterLargeurGauche();
+            this.Load += (s, e) => AjusterLargeurGauche();
+
+            InitSplitter();
+
             homeView = new ucHome();
             homeView.Dock = DockStyle.Fill;
             panelRightView.Controls.Add(homeView);
@@ -114,7 +154,7 @@ namespace DCE_Manager
 
             scriptsModUpdater = new Updater_ScriptsMod(this);
             dceManagerUpdater = new Updater_DCEManager(this);
-            newsUpdater = new Updater_News(this);
+            catalogUpdater = new Updater_Catalog(this);
 
             //*************************
             CampaignGridLeft.GridCampaigns_Init_DataGridView();
@@ -146,6 +186,25 @@ namespace DCE_Manager
 
             // Appel de la méthode de chargement
             LoadConfiguration();
+            EnsureDefaultConfig();   // premier lancement : crée le profil "Main"
+
+            // Guide l'utilisateur au premier lancement (chemins, puis ScriptsMod), une fois la fenêtre affichée
+            this.Shown += (s, e) => GuideFirstRun();
+
+            // Bouton "web" (vert / rouge barré) dans la barre du haut, à la place du cadre rouge
+            // Bouton "web" : sur la ligne des onglets de gauche, à droite
+            _webToggle = new Main_WebToggle { Width = 130 };
+            Controls.Add(_webToggle);
+            _webToggle.BringToFront();   // sinon il reste caché derrière le TabControl
+            tabControl_LEFT.SizeChanged += (s, e) => PlaceWebToggle();
+            tabControl_LEFT.LocationChanged += (s, e) => PlaceWebToggle();
+            PlaceWebToggle();
+            tabControl_LEFT.SelectedIndexChanged += (s, e) => UpdateWebToggleVisibility();
+            UpdateWebToggleVisibility();
+
+            LoadoutScan_Button_Sync();
+
+            TaskScan_Button_Sync();   // TEMPORAIRE : bouton Check tasks (TaskScan.cs)
 
             // Écoute les demandes de debriefing venant de DCS (DCE_Manager.exe --debrief).
             // Après LoadConfiguration() : le listener a besoin des chemins pour travailler.
@@ -163,7 +222,7 @@ namespace DCE_Manager
             _ = dceManagerUpdater.CheckGithubDCEManagerVersionAsync();
 
             _ = campaignUpdater.RefreshCampaignUpdates(CampaignDataGridView, ParamConf.PATH_SavedGames_DCS);
-            _ = newsUpdater.CheckNewsAsync();
+            _ = catalogUpdater.CheckCatalogAsync();
 
             _ = Statistics.EnvoiStatsAsync(checkBox_Stat_anonym.Checked);
 
@@ -235,228 +294,194 @@ namespace DCE_Manager
             panelRightView.Controls.Add(campaignView);
         }
 
-            //*******************************************************************************************************************************
-            //telecharge news.lua pour afficher les news***********************************************************************************
-            //*******************************************************************************************************************************
 
-            //bool DownloadRequis = true;
+        private Main_WebToggle _webToggle;
 
-            //string pathManager = System.Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) + @"\DCE_Manager\";
-            //bool pathManagerExists = System.IO.Directory.Exists(pathManager);
-            //string newsLocFile = "news.lua";
+        // Colle le bouton web à droite de la ligne des onglets (suit le redimensionnement et le bandeau d'aide)
+        private void PlaceWebToggle()
+        {
+            if (_webToggle == null || tabControl_LEFT.TabCount == 0)
+                return;
 
-            //bool newsLocFileExists = File.Exists(pathManager + newsLocFile);
-            //if (newsLocFileExists)
-            //{
-            //    //DateTime fInfo = DateTime.Now;
-            //    FileInfo fInfo = new FileInfo(pathManager + newsLocFile);
-            //    int size = unchecked((int)fInfo.Length);                                    //taille en octets 
-            //    //if (size < 10 | DateTime.Now >= fInfo.LastWriteTime.AddMinutes(1))
-            //    if (size < 10 | DateTime.Now >= fInfo.LastWriteTime.AddDays(1))
-            //    {
-            //        DownloadRequis = true;
-            //    }
-            //    else
-            //    {
-            //        DownloadRequis = false;
-            //    }
-            //}
+            Rectangle tab = tabControl_LEFT.GetTabRect(0);
 
-            ////https://drive.google.com/uc?export=download&id=
-            ////https://drive.google.com/file/d/1yjkhowWJbourfAqdSD2V1xqLo8E4E4C1/view?usp=sharing
+            _webToggle.Height = tab.Height;
+            _webToggle.Location = new Point(tabControl_LEFT.Right - _webToggle.Width - 6, tabControl_LEFT.Top + tab.Top);
+        }
 
-            //string googleLinkThisFile = "1yjkhowWJbourfAqdSD2V1xqLo8E4E4C1";
+        // Le bouton "Web MAP" ne concerne que les campagnes : visible seulement sur l'onglet Campaigns
+        private void UpdateWebToggleVisibility()
+        {
+            if (_webToggle != null)
+                _webToggle.Visible = (tabControl_LEFT.SelectedTab == tabPageLeft_Campaigns);
 
-            //if (!newsLocFileExists | DownloadRequis)
-            //{
-            //    //telecharge le fichier contenant les news
-            //    using (WebClient client = new WebClient())
-            //    {
-            //        try
-            //        {
- 
-            //            if (ParamServ.ServerSelected == ParamServ.FileServerName02)
-            //            {
-            //                client.DownloadFile(ParamServ.ServerSelected + googleLinkThisFile, pathManager + newsLocFile);
-            //            }
-            //            else
-            //            {
-            //                client.DownloadFile(ParamServ.ServerSelected + @"\news.lua", pathManager + newsLocFile);
-            //            }
+            LoadoutScan_Button_Sync();
+        }
 
-            //            FormUtils.LogRegister("LogRegister 2418 Download news.lua " + "\r\n");
-            //        }
-            //        catch (Exception ex)
-            //        {
-            //            try
-            //            {
-            //                //MessageBox.Show("Please select another server, this one is too long.", "Report");
-            //                client.DownloadFile(ParamServ.FileServerName03 + @"\news.lua", pathManager + newsLocFile);
-            //            }
-            //            catch (Exception ex2)
-            //            {
-            //                FormUtils.ErrorGeneral_BoxOrLog(ex2, "Failed server:", ParamServ.ServerSelected, false, true);                          
-            //            }
-            //            FormUtils.ErrorGeneral_BoxOrLog(ex, "Failed server:", ParamServ.ServerSelected, false, true);
+        // Évite l'écart (ou le chevauchement) entre la partie gauche et le panneau de droite
+        private void AjusterLargeurGauche()
+        {
+            if (tabControl_LEFT == null || panelRightView == null) return;
 
-            //        }
-            //        client.Dispose();
-            //    }
-            //}
+            int w = panelRightView.Left - tabControl_LEFT.Left - 8;
+            if (w >= MinPaneWidth) tabControl_LEFT.Width = w;
+        }
 
-            //newsLocFileExists = File.Exists(pathManager + newsLocFile);
+        // ===== Séparateur déplaçable entre la partie gauche et le panneau de droite =====
+        private Panel _splitter;
+        private bool _splitterDragging;
 
-            //if (newsLocFileExists)
-            //{
+        private const int SplitterWidth = 8;   // = l'écart laissé par AjusterLargeurGauche()
+        private const int MinPaneWidth = 300;  // largeur minimale de chaque côté
 
-            //    //Affiche la fenetre News POPUP
-            //    string NewsBox0 = "";
-            //    bool newsRegBox0 = false;
-            //    bool textBox_NewsAffiche0 = false;
-            //    string NewsFile0 = ParamManager.pathManager + @"\news.lua";
-            //    bool NewsFilexist0 = File.Exists(NewsFile0);
+        private void InitSplitter()
+        {
+            _splitter = new Panel();
+            _splitter.Cursor = Cursors.VSplit; // curseur "<->"
+            _splitter.SetBounds(panelRightView.Left - SplitterWidth, panelRightView.Top, SplitterWidth, panelRightView.Height);
 
-            //    string line;
-            //    //System.IO.IOException : 'Le processus ne peut pas accéder au fichier 'D:\_D_Documents\DCE_Manager\news.lua', car il est en cours d'utilisation par un autre processus.'
-            //    StreamReader sr = new StreamReader(NewsFile0);
+            Controls.Add(_splitter);
+            // Même ancrage que panelRightView : il suit le bord droit quand on agrandit la fenêtre
+            _splitter.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Right;
 
-            //    while ((line = sr.ReadLine()) != null)
-            //    {
-            //        if (!System.Text.RegularExpressions.Regex.IsMatch(line, "versionNews"))
-            //        {
-            //            if (newsRegBox0 & !System.Text.RegularExpressions.Regex.IsMatch(line, "lastNewsStop"))
-            //            {
-            //                NewsBox0 = NewsBox0 + line + "\r\n";
-            //            }
-            //            if (System.Text.RegularExpressions.Regex.IsMatch(line, "lastNewsStart"))
-            //            {
-            //                newsRegBox0 = true;
-            //            }
-            //            else if (System.Text.RegularExpressions.Regex.IsMatch(line, "lastNewsStop"))
-            //            {
-            //                newsRegBox0 = false;
-            //            }
-            //            else if (newsRegBox0 == false)
-            //            {
-            //                //textBox_News.Text = textBox_News.Text + line + "\r\n";
-            //            }
-            //        }
-            //        else if (System.Text.RegularExpressions.Regex.IsMatch(line, "versionNews"))
-            //        {
-            //            string[] words = line.Split('=');
-            //            words[1] = words[1].Replace("\"", "");
-            //            words[1] = words[1].Replace(" ", "");
-            //            string v1_newsLua = words[1];
-            //            string v2_optionsTxt = DceNews.LastNewsVersion;
-            //            //v1>v2?
-            //            bool resultVersion = FormUtils.CompareVersion(v1_newsLua, v2_optionsTxt);
+            _splitter.MouseEnter += (s, e) => { if (!_splitterDragging) _splitter.BackColor = SystemColors.ControlDark; };
+            _splitter.MouseLeave += (s, e) => { if (!_splitterDragging) _splitter.BackColor = SystemColors.Control; };
 
-            //            //regarde si la version du fichier News est supérieur à LastNewsVersion
-            //            if (resultVersion)
-            //            {
-            //                textBox_NewsAffiche0 = true;
-            //                DceNews.LastNewsVersion = v1_newsLua;
-                            
-            //            }
-            //        }
-            //    }
+            _splitter.MouseDown += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left)
+                {
+                    _splitterDragging = true; // la souris reste capturée par le panel pendant le glisser
+                    _dragStartWidth = panelRightView.Width;
+                }
+            };
 
-            //    sr.Close();
+            _splitter.MouseUp += (s, e) =>
+            {
+                if (_splitterDragging)
+                    RememberManualSplit();
 
+                _splitterDragging = false;
+                _splitter.BackColor = SystemColors.Control;
+            };
 
-            //    if (textBox_NewsAffiche0)
-            //    {
-            //        //MessageBox.Show(NewsBox0, "News");
+            _splitter.MouseMove += (s, e) =>
+            {
+                if (_splitterDragging)
+                    MoveSplitterTo(PointToClient(Cursor.Position).X);
+            };
+        }
 
-            //        tabPageLeftNews.Text = "News (1)";
-            //        //tabPage5.Refresh();
+        // mouseX = position de la souris dans la Form. Le bord droit de la partie droite ne bouge pas.
+        private void MoveSplitterTo(int mouseX)
+        {
+            int right = panelRightView.Right;
+            int newLeft = mouseX + SplitterWidth / 2; // le séparateur se centre sous la souris
 
-            //        FormUtils.ModifierLigneBis(NewsFile0, "lastNewsAffiche=true", "lastNewsAffiche=false");
+            int minLeft = tabControl_LEFT.Left + MinPaneWidth + SplitterWidth;
+            int maxLeft = right - MinPaneWidth;
+            newLeft = Math.Max(minLeft, Math.Min(maxLeft, newLeft));
 
-            //        FormUtils.ModifierLigneBis(NewsFile0, "lastNewsAffiche = true", "lastNewsAffiche = false");
+            if (newLeft == panelRightView.Left)
+                return;
 
-            //    }
-            //}
+            SuspendLayout();
 
-            ////Affiche le taB News
-            //string NewsBox = "";
-            //bool newsRegBox = false;
-            ////bool textBox_NewsAffiche = false;
-            //string NewsFile = ParamManager.pathManager + @"\news.lua";
-            //bool NewsFilexist = File.Exists(NewsFile);
+            panelRightView.SetBounds(newLeft, panelRightView.Top, right - newLeft, panelRightView.Height);
+            panel_Down.SetBounds(newLeft, panel_Down.Top, panel_Down.Right - newLeft, panel_Down.Height); // le bouton Exit reste aligné
+            _splitter.Left = newLeft - SplitterWidth;
+            AjusterLargeurGauche();
 
-            //if (NewsFilexist)
-            //{
-            //    string line;
-            //    StreamReader sr = new StreamReader(NewsFile);
+            ResumeLayout();
+        }
 
-            //    panel_News.Controls.Clear(); // Nettoyer les anciens contrôles du panel
-            //    panel_News.AutoScroll = true; // Activer le défilement si nécessaire
+        // ===== Bouton <=> du panneau de droite (ucCampaign) : assez large pour l'onglet ouvert =====
+        // Seul le séparateur bouge : la fenêtre ne change pas de taille.
+        // Le panneau de droite ne dépasse jamais 80 % de la largeur actuelle de la fenêtre.
+        // Re-clic : il reprend sa largeur d'avant.
+        // Séparateur déplacé à la main : le clic remet la largeur d'avant le premier déplacement.
+        private const double WideMaxRatio = 0.80;
 
-            //    int yPos = 0; // Position de départ pour les contrôles dans le panel
+        private bool _wide;
+        private bool _wideHooked;
+        private int _wideOldRightWidth;         // largeur du panneau de droite avant le mode large
+        private int _wideTarget;                // largeur voulue pendant le mode large (avant la limite des 80 %)
+        private int _dragStartWidth;            // largeur au début d'un glisser du séparateur
+        private int _manualOldWidth;            // largeur avant le premier déplacement à la main (0 = pas déplacé)
 
-            //    while ((line = sr.ReadLine()) != null)
-            //    {
-            //        if (!System.Text.RegularExpressions.Regex.IsMatch(line, "versionNews"))
-            //        {
-            //            if (newsRegBox & !System.Text.RegularExpressions.Regex.IsMatch(line, "lastNewsStop"))
-            //            {
-            //                NewsBox = NewsBox + line + "\r\n";
-            //            }
-            //            if (System.Text.RegularExpressions.Regex.IsMatch(line, "lastNewsStart"))
-            //            {
-            //                newsRegBox = true;
-            //            }
-            //            else if (System.Text.RegularExpressions.Regex.IsMatch(line, "lastNewsStop"))
-            //            {
-            //                newsRegBox = false;
-            //            }
-            //            else if (System.Text.RegularExpressions.Regex.IsMatch(line, "lastNewsAffiche"))
-            //            {
-            //                //string[] words = line.Split('=');
-            //                //if (words[1].Contains("true"))
-            //                //textBox_NewsAffiche = true;
-            //            }
-            //            else if (newsRegBox == false)
-            //            {
-            //                if (System.Text.RegularExpressions.Regex.IsMatch(line, "="))
-            //                {
-            //                    string[] words = line.Split('=');
-            //                    string txtLink = words[0];
-            //                    string linkFull = words[1];
+        public bool IsWide { get { return _wide; } }
 
-            //                    // Créer et configurer le LinkLabel
-            //                    LinkLabel linkLabel = new LinkLabel();
-            //                    linkLabel.Text = txtLink;
-            //                    linkLabel.LinkArea = new LinkArea(0, txtLink.Length); // Rendre tout le texte cliquable
-            //                    linkLabel.AutoSize = true;
-            //                    linkLabel.Location = new Point(0, yPos); // Définir l'emplacement dans le panel
-            //                    linkLabel.LinkClicked += (sender, e) => System.Diagnostics.Process.Start(linkFull);
+        public bool HasManualSplit { get { return _manualOldWidth > 0; } }
 
-            //                    // Ajouter le LinkLabel au panel
-            //                    panel_News.Controls.Add(linkLabel);
-            //                    yPos += linkLabel.Height + 5; // Mettre à jour la position y pour le prochain contrôle
-            //                }
-            //                else
-            //                {
-            //                    Label textLabel = new Label();
-            //                    textLabel.Text = line;
-            //                    textLabel.AutoSize = true;
-            //                    textLabel.Location = new Point(0, yPos);
-            //                    panel_News.Controls.Add(textLabel);
-            //                    yPos += textLabel.Height + 5; // Mettre à jour la position y pour le prochain contrôle
-            //                }
-            //            }
-            //        }
-            //    }
+        // Fin d'un glisser du séparateur
+        private void RememberManualSplit()
+        {
+            if (panelRightView.Width == _dragStartWidth)
+                return;                             // simple clic
 
-            //    sr.Close();
+            if (_wide)
+                _wideTarget = panelRightView.Width; // le choix de l'utilisateur est gardé si la fenêtre change de taille
+            else if (_manualOldWidth == 0)
+                _manualOldWidth = _dragStartWidth;
+        }
 
-            //}
+        // extra = largeur qui manque (px) ; 0 ou moins = rien à élargir
+        public void ToggleWideRight(int extra)
+        {
+            if (_wide)
+            {
+                _wide = false;
+                SetRightWidth(_wideOldRightWidth);
+                return;
+            }
 
+            if (_manualOldWidth > 0)
+            {
+                SetRightWidth(_manualOldWidth);
+                _manualOldWidth = 0;
+                return;
+            }
 
-       
-        //}//public Main_Form()
+            if (extra <= 0)
+                return;
+
+            int wanted = panelRightView.Width + extra;
+            int width = Math.Min(wanted, MaxWideWidth());
+
+            if (width <= panelRightView.Width)
+                return;                             // déjà au maximum
+
+            if (!_wideHooked)
+            {
+                Resize += (s, e) => ReflowWide();   // fenêtre agrandie / réduite : la limite des 80 % est recalculée
+                _wideHooked = true;
+            }
+
+            _wideOldRightWidth = panelRightView.Width;
+            _wideTarget = wanted;
+            _wide = true;
+
+            SetRightWidth(width);
+        }
+
+        private int MaxWideWidth()
+        {
+            return (int)(ClientSize.Width * WideMaxRatio);
+        }
+
+        // Place le séparateur pour obtenir cette largeur (la liste de gauche garde au moins MinPaneWidth)
+        private void SetRightWidth(int width)
+        {
+            MoveSplitterTo(panelRightView.Right - width - SplitterWidth / 2);
+        }
+
+        private void ReflowWide()
+        {
+            if (!_wide || WindowState == FormWindowState.Minimized)
+                return;
+
+            SetRightWidth(Math.Min(_wideTarget, MaxWideWidth()));
+        }
 
 
         private void LoadConfiguration()
@@ -577,6 +602,7 @@ namespace DCE_Manager
                     string prefix = $"config_{ParamConf.NumSelectConfig}_";
                     ParamConf.PATH_DCS_Root = ParamConf.configDictionary.TryGetValue(prefix + "pathDCS", out var pDcs) ? pDcs : "";
                     textBox_PATH_DCS_Root.Text = ParamConf.PATH_DCS_Root;
+                    //RefreshMissionScriptingCheck();
 
                     ParamConf.PATH_SavedGames_DCS = ParamConf.configDictionary.TryGetValue(prefix + "pathSavedGames", out var pSaved) ? pSaved : "";
                     textBox_SavedGames.Text = ParamConf.PATH_SavedGames_DCS;
@@ -662,6 +688,8 @@ namespace DCE_Manager
 
             InitializeDCS_Installation_Path();
 
+            checkBoxMod();
+
             // Si l'onglet Campaign est actif, on recharge sa grille avec les campagnes
             // de la config qui vient d'être sélectionnée (sinon elle reste affichée avec les anciennes)
             if (tabControl_LEFT.SelectedTab == tabPageLeft_Campaigns)
@@ -719,61 +747,67 @@ namespace DCE_Manager
             }
         }
 
-        //check sanitizeModule ?
+        // Met à jour la case MissionScripting de la page d'accueil (ucHome)
         public void checkBoxMod()
         {
-            string pathFile = textBox_PATH_DCS_Root.Text + @"\Scripts\MissionScripting.lua";
-
-            Boolean find_OS = false;
-            Boolean find_IO = false;
-
-            if (File.Exists(pathFile))
-            {
-                
-                //checkBoxSanitize.Enabled = true;
-                using (StreamReader reader = new StreamReader(pathFile))
-                {
-                    string line;
-                    
-                    while ((line = reader.ReadLine()) != null)
-                    {
-                        int nbcaractereOS = line.IndexOf("sanitizeModule('os");
-                        if (nbcaractereOS > -1)
-                        {
-
-                            //MessageBox.Show("passe _o_",  nbcaractere.ToString());
-                            int nbCaractTiret = line.IndexOf("--");
-                            if (nbCaractTiret > -1 && nbCaractTiret < nbcaractereOS)
-                            {
-                                find_OS = true;
-                            }
-                        }
-                        int nbcaractereIO = line.IndexOf("sanitizeModule('io");
-                        if (nbcaractereIO > -1)
-                        {
-                            int nbCaractTiret = line.IndexOf("--");
-                            if (nbCaractTiret > -1 && nbCaractTiret < nbcaractereIO)
-                            {
-                                find_IO = true;
-                            }
-                        }
-                    }
-                }
-
-                if (find_OS && find_IO)
-                {
-                    //checkBoxSanitize.Checked = true;
-                }
-                else
-                {
-                    //checkBoxSanitize.Checked = false;
-                }
-            }
-            else
-            {
-                //checkBoxSanitize.Enabled = false;
-            }
+            homeView.RefreshMissionScriptingCheck();
         }
+
+        ////check sanitizeModule ?
+        //public void checkBoxMod()
+        //{
+        //    string pathFile = textBox_PATH_DCS_Root.Text + @"\Scripts\MissionScripting.lua";
+
+        //    Boolean find_OS = false;
+        //    Boolean find_IO = false;
+
+        //    if (File.Exists(pathFile))
+        //    {
+
+        //        //checkBoxSanitize.Enabled = true;
+        //        using (StreamReader reader = new StreamReader(pathFile))
+        //        {
+        //            string line;
+
+        //            while ((line = reader.ReadLine()) != null)
+        //            {
+        //                int nbcaractereOS = line.IndexOf("sanitizeModule('os");
+        //                if (nbcaractereOS > -1)
+        //                {
+
+        //                    //MessageBox.Show("passe _o_",  nbcaractere.ToString());
+        //                    int nbCaractTiret = line.IndexOf("--");
+        //                    if (nbCaractTiret > -1 && nbCaractTiret < nbcaractereOS)
+        //                    {
+        //                        find_OS = true;
+        //                    }
+        //                }
+        //                int nbcaractereIO = line.IndexOf("sanitizeModule('io");
+        //                if (nbcaractereIO > -1)
+        //                {
+        //                    int nbCaractTiret = line.IndexOf("--");
+        //                    if (nbCaractTiret > -1 && nbCaractTiret < nbcaractereIO)
+        //                    {
+        //                        find_IO = true;
+        //                    }
+        //                }
+        //            }
+        //        }
+
+        //        if (find_OS && find_IO)
+        //        {
+        //            //checkBoxSanitize.Checked = true;
+        //        }
+        //        else
+        //        {
+        //            //checkBoxSanitize.Checked = false;
+        //        }
+        //    }
+        //    else
+        //    {
+        //        //checkBoxSanitize.Enabled = false;
+        //    }
+        //}
 
         public void CopyFilesRecursively(string sourcePath, string targetPath)
         {
@@ -795,7 +829,7 @@ namespace DCE_Manager
             //Copy all the files & Replaces any files with the same name
             foreach (string newPath in Directory.GetFiles(sourcePath, "*.*", SearchOption.AllDirectories))
             {
-                //File.Copy(newPath, newPath.Replace(sourcePath, targetPath), true);                
+                //File.Copy(newPath, newPath.Replace(sourcePath, targetPath), true);
                 try
                 {
                     File.Copy(newPath, newPath.Replace(sourcePath, targetPath), true);
@@ -826,126 +860,232 @@ namespace DCE_Manager
             }
         }
 
-        public void ExtractZipFileToDirectory(string sourceZipFilePath, bool overwrite)
+        // Installe le contenu d'un zip de campagne (paquet de distribution) dans Saved Games.
+        // Renvoie un compte-rendu (ZipExtractReport, défini dans Main_Form.Install.cs) : fichiers installés,
+        // ignorés (avec la raison) et en erreur. Rien n'est ignoré en silence : tout est écrit dans log.txt.
+        public ZipExtractReport ExtractZipFileToDirectory(string sourceZipFilePath, bool overwrite)
         {
-            //MessageBox.Show("ExtractZipFileToDirectory checkBox_OvwNGfolder.Checked? " + checkBox_OvwNGfolder.Checked.ToString());
+            ZipExtractReport report = new ZipExtractReport();
+            HashSet<string> rootsLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             using (var archive = ZipFile.Open(sourceZipFilePath, ZipArchiveMode.Read))
             {
+                // 0. Contrôle de structure, UNE seule fois et AVANT d'écrire quoi que ce soit :
+                // on refuse un zip dont le premier dossier porte le nom du zip (dossier "enveloppe").
+                // Pourquoi : l'ancien contrôle cherchait le nom du dossier dans TOUT le chemin du zip
+                // (un zip rangé dans un dossier "Mods" ou "tech" était refusé) et s'arrêtait à mi-chemin.
+                string zipName = Path.GetFileNameWithoutExtension(sourceZipFilePath).Replace("_", " ");
+
+                foreach (ZipArchiveEntry check in archive.Entries)
+                {
+                    string checkName = check.FullName.Replace('\\', '/');
+
+                    if (!checkName.Contains("/"))
+                        continue; // fichier posé à la racine : pas un dossier
+
+                    string checkRoot = checkName.Split('/')[0].Replace("_", " ");
+
+                    if (checkRoot != "" && checkRoot.Equals(zipName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        MessageBox.Show(
+                            "Incompatible ZIP file structure.\r\n" +
+                            "The first folder in the ZIP ('" + checkRoot + "') has the same name as the ZIP file.\r\n" +
+                            "Please check the content of the ZIP.",
+                            "Error ExtractZipFileToDirectory");
+
+                        report.Refused = true;
+                        return report;
+                    }
+                }
+
+                // ScriptsMod.NG déjà installé ? On le teste UNE fois, avant d'extraire. Testé à chaque entrée,
+                // il devenait "déjà installé" dès que son premier fichier (UTIL_Changelog.lua) était écrit,
+                // et tout le reste de ScriptsMod.NG, dans l'ordre du zip, n'était plus installé.
+                string scriptsModPath = Path.Combine(ParamConf.PATH_SavedGames_DCS, "Mods", "tech", "DCE", "ScriptsMod.NG");
+                bool scriptsModAlreadyInstalled = Directory.Exists(scriptsModPath) &&
+                                                  File.Exists(Path.Combine(scriptsModPath, "UTIL_Changelog.lua"));
+
+                // Dossier OvGME (gestionnaire de mods) de la configuration : optionnel, donc peut être vide ou introuvable.
+                bool ovGmeFolderAvailable = !string.IsNullOrWhiteSpace(ParamConf.PATH_OVGME_MOD) &&
+                                            Directory.Exists(ParamConf.PATH_OVGME_MOD);
+                const string ovGmeSkipReason = "mission script mod (OvGME folder not set)";
+
                 foreach (ZipArchiveEntry file in archive.Entries)
                 {
-                    string DestFullName = file.FullName;
+                    // Certains outils écrivent des "\" dans les zips : on travaille toujours avec des "/"
+                    string DestFullName = file.FullName.Replace('\\', '/');
+                    bool isFolderEntry = DestFullName.EndsWith("/");
                     string[] words = DestFullName.Split('/');
-                    string LowerWordZero = words[0].ToLowerInvariant();
+                    string root = words[0];
+                    string LowerWordZero = root.ToLowerInvariant();
 
-                    bool extractAutorise = true;
-                    string destinationDirectoryName = "";
-
-                    // Valider la structure du fichier zip
-                    if (System.Text.RegularExpressions.Regex.IsMatch(sourceZipFilePath.Replace("_", " "), words[0]))
+                    if (root == "")
                     {
-                        MessageBox.Show("Incompatible ZIP file structure.", "Error ExtractZipFileToDirectory");
-                        return;
+                        report.AddSkipped("invalid path");
+                        continue;
                     }
 
-                    // Vérification des extensions de fichiers inutiles
-                    if (words.Length <= 2 && (Path.GetExtension(words[0]) == ".pdf" || Path.GetExtension(words[0]) == ".exe" || Path.GetExtension(words[0]) == ".txt"))
-                        continue;
-
-                    // Déterminer le répertoire cible en fonction du contenu du zip
-                    if (!LowerWordZero.Contains("mod") && !words[0].Contains("tech") &&
-                        !Regex.IsMatch(LowerWordZero, "savedgame") && !Regex.IsMatch(LowerWordZero, "ovgme"))
+                    // Un fichier posé directement à la racine du zip (readme, pdf, exe...) n'a aucune destination logique.
+                    // Avant, il partait dans Saved Games\Liveries.
+                    if (words.Length == 1)
                     {
+                        report.AddSkipped("file at the root of the ZIP");
+                        continue;
+                    }
+
+                    string destinationDirectoryName = "";
+                    string skipReason = ""; // si rempli : on n'extrait pas ce fichier
+
+                    // Déterminer le répertoire cible en fonction du dossier racine du zip
+                    if (root.Equals("Liveries", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Le dossier racine EST déjà "Liveries" : sans ce cas, la règle "nom d'avion" juste en dessous
+                        // le rangeait dans Saved Games\Liveries\Liveries\...
+                        destinationDirectoryName = ParamConf.PATH_SavedGames_DCS;
+                    }
+                    else if (!LowerWordZero.Contains("mod") && !root.Contains("tech") &&
+                             !LowerWordZero.Contains("savedgame") && !LowerWordZero.Contains("ovgme"))
+                    {
+                        // Dossier racine = nom d'un avion : Saved Games\Liveries\<avion>\...
                         destinationDirectoryName = Path.Combine(ParamConf.PATH_SavedGames_DCS, "Liveries");
                     }
-                    else if (words[0].Contains("tech"))
+                    else if (root.Contains("tech"))
                     {
                         destinationDirectoryName = Path.Combine(ParamConf.PATH_SavedGames_DCS, "Mods");
                     }
-                    else if (words[0].Contains("Missionscript_mod") || words[0].Contains("MOD") || Regex.IsMatch(LowerWordZero, "ovgme"))
+                    else if (root.Contains("Missionscript_mod") || root.Contains("MOD") || LowerWordZero.Contains("ovgme"))
                     {
                         destinationDirectoryName = ParamConf.PATH_SavedGames_DCS;
-                        DestFullName = DestFullName.Replace(words[0] + "/", "");
-                    }
-                    else if (Regex.IsMatch(LowerWordZero, "savedgame"))
-                    {
-                        destinationDirectoryName = ParamConf.PATH_SavedGames_DCS;
-                        DestFullName = DestFullName.Replace(words[0] + "/", "");
+                        DestFullName = DestFullName.Substring(root.Length + 1); // on enlève le dossier racine
 
-                        // Vérification pour "ScriptsMod.NG"
-                        if (words.Contains("ScriptsMod.NG"))
+                        // Mod MissionScripting du créateur de campagne (dossier OvGME_Path / Missionscript_mod) :
+                        // il passe par un gestionnaire de mods. Le dossier OvGME n'est plus obligatoire dans la
+                        // configuration : s'il n'existe pas, on n'installe pas ces fichiers, et on le dit à la fin.
+                        if ((LowerWordZero.Contains("ovgme") || root.Contains("Missionscript_mod")) && !ovGmeFolderAvailable)
                         {
-                            // Construire le chemin complet vers le dossier ScriptsMod.NG en utilisant le répertoire de base (destinationRoot)
-                            string scriptsModPath = Path.Combine(destinationDirectoryName, "Mods", "tech", "DCE", "ScriptsMod.NG");
+                            if (!isFolderEntry)
+                                report.AddSkipped(ovGmeSkipReason);
 
-                            // Vérifier si le dossier ScriptsMod.NG existe déjà et s'il contient UTIL_Changelog.lua
-                            if (Directory.Exists(scriptsModPath) && File.Exists(Path.Combine(scriptsModPath, "UTIL_Changelog.lua")))
-                            {
-                                extractAutorise = false; // Interdire la création et l'extraction des fichiers dans ScriptsMod.NG
-
-                                // Permettre l'extraction uniquement si la case checkBox_OvwNGfolder est cochée
-                                //if (checkBox_OvwNGfolder.Checked)
-                                //{
-                                //    extractAutorise = true;
-                                //}
-                            }
+                            continue;
                         }
-
-                        else
-                        {
-                            foreach (string word in words)
-                            {
-                                if (Regex.IsMatch(word, "Active", RegexOptions.IgnoreCase) || Regex.IsMatch(word, "Debug", RegexOptions.IgnoreCase) || Regex.IsMatch(word, "Debriefing", RegexOptions.IgnoreCase))
-                                {
-                                    extractAutorise = false;
-                                    break;
-                                }
-                            }
-                        }
-
                     }
-                    else if (words[0].Contains("Liveries") || words[0].Contains("Mods") || words[0].Contains("aircraft"))
+                    else if (LowerWordZero.Contains("savedgame"))
                     {
                         destinationDirectoryName = ParamConf.PATH_SavedGames_DCS;
+                        DestFullName = DestFullName.Substring(root.Length + 1); // on enlève le dossier racine
+
+                        // ScriptsMod.NG : on ne l'écrase pas s'il était déjà installé avant cette installation
+                        if (scriptsModAlreadyInstalled && words.Contains("ScriptsMod.NG"))
+                            skipReason = "ScriptsMod.NG already installed";
+                    }
+                    else if (root.Contains("Mods"))
+                    {
+                        destinationDirectoryName = ParamConf.PATH_SavedGames_DCS;
+                    }
+
+                    // On note une fois, dans le log, où va chaque dossier racine du zip
+                    if (rootsLogged.Add(root))
+                    {
+                        FormUtils.LogRegister("Install | folder '" + root + "' in the ZIP -> " +
+                            (destinationDirectoryName == "" ? "(not recognized, skipped)" : destinationDirectoryName));
+                    }
+
+                    // Dossier racine inconnu (ex: "Modules") : avant, le dossier cible restait vide et
+                    // Directory.CreateDirectory("") faisait planter toute l'installation en plein milieu.
+                    if (destinationDirectoryName == "")
+                    {
+                        report.AddSkipped("unknown folder '" + root + "'");
+                        report.AddWarning("The folder '" + root + "' in the ZIP is not known. Its files were not installed.");
+                        continue;
                     }
 
                     // Créer le répertoire cible si nécessaire
                     DirectoryInfo di = Directory.CreateDirectory(destinationDirectoryName);
                     string destinationDirectoryFullPath = di.FullName;
-                    string completeFileName = Path.GetFullPath(Path.Combine(destinationDirectoryFullPath, DestFullName));
+                    string completeFileName;
 
-                    // Vérification pour éviter les vulnérabilités Zip-Slip
-                    if (!completeFileName.StartsWith(destinationDirectoryFullPath, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("Trying to extract file outside of destination directory.");
+                    try
+                    {
+                        completeFileName = Path.GetFullPath(Path.Combine(destinationDirectoryFullPath, DestFullName));
+                    }
+                    catch (Exception ex)
+                    {
+                        report.Failed++;
+                        FormUtils.LogRegister("Install | invalid path in the ZIP : " + file.FullName + " : " + ex.Message);
+                        continue;
+                    }
+
+                    // Vérification pour éviter les vulnérabilités Zip-Slip (entrée qui sort du dossier cible)
+                    if (!IsInsideFolder(completeFileName, destinationDirectoryFullPath))
+                    {
+                        report.AddSkipped("unsafe path (outside the destination folder)");
+                        report.AddWarning("Some files in the ZIP had an unsafe path. They were not installed.");
+                        FormUtils.LogRegister("Install | unsafe path ignored : " + file.FullName);
+                        continue;
+                    }
 
                     // Si l'entrée du zip est un dossier, le créer sans extraire de fichiers
-                    if (file.Name == "")
+                    // (même Active / Debug / Debriefing : les dossiers vides doivent exister)
+                    if (isFolderEntry)
                     {
                         try
                         {
-                            Directory.CreateDirectory(Path.GetDirectoryName(completeFileName));
+                            Directory.CreateDirectory(completeFileName);
                         }
                         catch (Exception ex)
                         {
-                            FormUtils.ErrorGeneral_BoxOrLog(ex, "The process failed", completeFileName, true, true);
+                            report.Failed++;
+                            FormUtils.LogRegister("Install | cannot create folder " + completeFileName + " : " + ex.Message);
                         }
                         continue;
                     }
 
-                    // Si l'extraction est autorisée pour le fichier, l'extraire
-                    if (extractAutorise)
+                    // Parties en cours de l'auteur (Campaigns\<campagne>\Active, Debug, Debriefing) : jamais installées
+                    if (skipReason == "" && IsInCampaignSessionFolder(words))
+                        skipReason = "campaign session folders (Active / Debug / Debriefing)";
+
+                    if (skipReason != "")
                     {
-                        try
-                        {
-                            file.ExtractToFile(completeFileName, overwrite);
-                        }
-                        catch (Exception ex)
-                        {
-                            FormUtils.ErrorGeneral_BoxOrLog(ex, "Error extracting file", file.FullName, true, true);
-                        }
+                        report.AddSkipped(skipReason);
+                        continue;
+                    }
+
+                    // Extraction. Le dossier parent est créé ici aussi : un zip sans entrées de dossier
+                    // (certains outils n'en écrivent pas) faisait échouer l'extraction de ses fichiers.
+                    try
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(completeFileName));
+                        file.ExtractToFile(completeFileName, overwrite);
+                        report.Extracted++;
+                    }
+                    catch (Exception ex)
+                    {
+                        report.Failed++;
+                        FormUtils.LogRegister("Install | cannot extract " + file.FullName + " : " + ex.Message);
                     }
                 }
             }
+
+            // Fichiers du mod MissionScripting non installés : on prévient l'utilisateur (popup de fin d'installation)
+            int ovGmeSkippedCount;
+            if (report.Skipped.TryGetValue("mission script mod (OvGME folder not set)", out ovGmeSkippedCount))
+            {
+                report.AddWarning(
+                    ovGmeSkippedCount + " file(s) of the MissionScripting mod (OvGME folder of the ZIP) were NOT installed, " +
+                    "because no OvGME / mod manager folder is set in the configuration.\r\n" +
+                    "The campaign maker wanted them installed. Without this mod, the campaign may not work " +
+                    "(set the OvGME folder in the configuration and install the campaign again).");
+            }
+
+            FormUtils.LogRegister("Install | " + Path.GetFileName(sourceZipFilePath) + " : " + report.Extracted +
+                " installed, " + report.SkippedTotal + " skipped, " + report.Failed + " failed.");
+
+            foreach (KeyValuePair<string, int> skipped in report.Skipped)
+            {
+                FormUtils.LogRegister("Install |    skipped " + skipped.Value + " : " + skipped.Key);
+            }
+
+            return report;
         }
 
         public static System.Drawing.Icon Question { get; }
@@ -1013,7 +1153,7 @@ namespace DCE_Manager
         //    System.Diagnostics.Process.Start("https://forums.eagle.ru/topic/162712-dce-campaigns/");
         //}
 
-      
+
 
         // = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = = =
         // Update du ScriptsMod
@@ -1031,6 +1171,11 @@ namespace DCE_Manager
 
             await scriptsModUpdater.DownloadLatestScriptsMod();
 
+            homeView.SetScriptsModVersion(scriptsModUpdater.GetLocalScriptsModVersion());
+
+            CampaignGridLeft.RefreshScriptsModState();   // les ▶ ⏭ 📋 reviennent dès que ScriptsMod est installé
+
+
 
         }
 
@@ -1043,11 +1188,6 @@ namespace DCE_Manager
             {
                 // On quitte (ou on n'est pas sur) l'onglet Campaigns → reset complet
                 CampaignGridLeft.ResetCurrentCampaign();
-
-                Main_Form.Instance.CampaignView.buttonSaveChgtCampaign.Visible = false;
-                Main_Form.Instance.CampaignView.buttonResetBackup.Visible = false;
-                Main_Form.Instance.CampaignView.radioButton_INIT_CAMP.Visible = false;
-                Main_Form.Instance.CampaignView.radioButton_ACTIVE_CAMP.Visible = false;
             }
 
             //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1126,43 +1266,33 @@ namespace DCE_Manager
                 panel_About_Credit_Icon.Dock = DockStyle.Bottom; // garde sa Height (43) du Designer
 
                 tabPageLeft_About.Controls.Add(aboutView);
-                aboutView.Controls.Add(panel_About_Credit_Icon); // ajouté APRÈS -> se cale en bas sans rien casser
+                aboutView.AddCredits(panel_About_Credit_Icon);     // la barre Icons8 / Veronoy va en bas de la rubrique Credits
 
                 CampaignGridLeft.UpdateCampaignButtonsVisibility();
             }
-            //else if (e.TabPage == tabPageLeft_About)
-            //{
-            //    //groupBoxDroiteAccueil.Visible = true;
 
-            //    //CampaignTab.Visible = false;
-            //    ShowHome();
-
-            //    tabPageLeft_About.Controls.Clear(); // enlève textBox_changelog etc. existants
-            //    ucAbout aboutView = new ucAbout();
-            //    aboutView.Dock = DockStyle.Fill;
-            //    tabPageLeft_About.Controls.Add(aboutView);
-
-            //    var panelAboutDce = new Panel();
-            //    panelAboutDce.Dock = DockStyle.Bottom;
-            //    panelAboutDce.Height = 60;
-            //    // ... tes labels/icône dedans ...
-
-            //    tabPageLeft_About.Controls.Add(aboutView); // ucAbout, en Dock=Fill
-            //    aboutView.Controls.Add(panelAboutDce); // ajouté APRÈS -> vient se caler en bas sans rien casser
-
-
-            //    CampaignGridLeft.UpdateCampaignButtonsVisibility();
-
-
-            //}
 
             //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
             //+++++++++++++++++++++++++++++++++  tabPage?   NEWS    +++++++++++++++++++++++++
             //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-            else if (e.TabPage == tabPageLeftNews)
+            else if (e.TabPage == tabPageLeftCatalog)
             {
-                newsUpdater.DisplayNews();
+                catalogUpdater.DisplayCatalog();
 
+                CampaignGridLeft.UpdateCampaignButtonsVisibility();
+            }
+            else if (e.TabPage == tabPageLeft_Liveries)
+            {
+                ShowHome();
+
+                if (liveriesView == null)
+                {
+                    liveriesView = new ucLiveries();
+                    liveriesView.Dock = DockStyle.Fill;
+                    tabPageLeft_Liveries.Controls.Add(liveriesView);
+                }
+
+                liveriesView.RefreshFromDisk();
                 CampaignGridLeft.UpdateCampaignButtonsVisibility();
             }
 
@@ -1181,7 +1311,7 @@ namespace DCE_Manager
             return versionString;
         }
 
- 
+
         private async void DCEManagerUpdateButton_Click( object sender, EventArgs e)
         {
             {
@@ -1194,7 +1324,7 @@ namespace DCE_Manager
 
         }
 
-        
+
         private void button_Log_Click(object sender, EventArgs e)
         {
 
@@ -1231,7 +1361,7 @@ namespace DCE_Manager
         }
 
 
-       
+
         private void ScriptModInstalledVersion_Click(object sender, EventArgs e)
         {
             Process process = new Process();
@@ -1253,7 +1383,7 @@ namespace DCE_Manager
 
             if (File.Exists(pathFile))
             {
-                
+
                 try
                 {
                     File.Copy(pathFile, pathFileTemp, true);
@@ -1262,7 +1392,7 @@ namespace DCE_Manager
                 {
                     FormUtils.ErrorGeneral_BoxOrLog(ex, "checkBoxSanitize_CheckedChanged", pathFile, true, true);
                 }
-            
+
 
                 using (StreamReader reader = new StreamReader(pathFileTemp))
                 {
@@ -1283,7 +1413,7 @@ namespace DCE_Manager
                             //    string ligneModifiee = line.Replace("--", "");
                             //    FormUtils.ModifierLigneByNumber(pathFile, i, ligneModifiee);
                             //}
-                               
+
                         }
 
                         i++;
@@ -1443,27 +1573,6 @@ namespace DCE_Manager
             }
         }
 
-        private void but_ASTI_Click(object sender, EventArgs e)
-        {
-            // On crée une nouvelle instance de la fenêtre ASTI_Form
-            using (ASTI_Form astiWindow = new ASTI_Form())
-            {
-                // ShowDialog() ouvre la fenêtre de manière bloquante (modale)
-                astiWindow.ShowDialog(this);
-            } // La fenêtre est proprement détruite en mémoire une fois fermée grâce au "using"
-        }
-
-        //private void buttonSaveChgtCampaign_Click(object sender, EventArgs e)
-        //{
-        //    CampaignGridLeft.CurrentCampaignEdit?.buttonSaveChgtCampaign_Click(sender, e);
-        //}
-
-        //private void buttonResetBackup_Click(object sender, EventArgs e)
-        //{
-        //    CampaignGridLeft.CurrentCampaignEdit?.buttonResetBackup_Click(sender, e);
-        //}
-
-
 
         public void ShowHome()
         {
@@ -1523,7 +1632,7 @@ namespace DCE_Manager
         private void ShowVoronoyCreditWindow()
         {
 
-        
+
             //const string instagramUrl = "https://www.instagram.com/PAULINE_USERNAME/";
             const string instagramUrl = "https://www.instagram.com/__voronoy_?igsh=MWFmYW44dXlzcW9rNA==";
 
@@ -1919,6 +2028,9 @@ namespace DCE_Manager
 
             Close();
         }
+
+
+
 
     }
 

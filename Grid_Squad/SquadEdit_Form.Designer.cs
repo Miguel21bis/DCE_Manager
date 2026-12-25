@@ -1,4 +1,4 @@
-﻿// Fichier à créer / remplacer : FormSquadEdit.Designer.cs
+// Fichier à créer / remplacer : FormSquadEdit.Designer.cs
 // But : remplacer la petite fenêtre actuelle par une grande fenêtre éditable affichant tout le squad.
 // Pourquoi : avoir toutes les informations visibles immédiatement sans sous-fenêtre ni onglet.
 
@@ -76,7 +76,7 @@ namespace DCE_Manager
             this.button_RemoveSkin = new System.Windows.Forms.Button();
             this.listBox_Livery = new System.Windows.Forms.ListBox();
             this.button_AddSkin = new System.Windows.Forms.Button();
-            this.textBox_AddSkin = new System.Windows.Forms.TextBox();
+            this.comboBox_AddSkin = new System.Windows.Forms.ComboBox();
             this.groupBox_MODEX = new System.Windows.Forms.GroupBox();
             this.comboBox_LiveryM = new System.Windows.Forms.ComboBox();
             this.button_LiveryModex_Moins = new System.Windows.Forms.Button();
@@ -615,7 +615,7 @@ namespace DCE_Manager
             this.groupBox_Livery.Controls.Add(this.button_RemoveSkin);
             this.groupBox_Livery.Controls.Add(this.listBox_Livery);
             this.groupBox_Livery.Controls.Add(this.button_AddSkin);
-            this.groupBox_Livery.Controls.Add(this.textBox_AddSkin);
+            this.groupBox_Livery.Controls.Add(this.comboBox_AddSkin);
             this.groupBox_Livery.Location = new System.Drawing.Point(30, 158);
             this.groupBox_Livery.Name = "groupBox_Livery";
             this.groupBox_Livery.Size = new System.Drawing.Size(578, 123);
@@ -652,12 +652,15 @@ namespace DCE_Manager
             this.button_AddSkin.UseVisualStyleBackColor = true;
             this.button_AddSkin.Click += new System.EventHandler(this.button_AddSkin_Click);
             // 
-            // textBox_AddSkin
+            // comboBox_AddSkin
             // 
-            this.textBox_AddSkin.Location = new System.Drawing.Point(8, 30);
-            this.textBox_AddSkin.Name = "textBox_AddSkin";
-            this.textBox_AddSkin.Size = new System.Drawing.Size(249, 22);
-            this.textBox_AddSkin.TabIndex = 15;
+            this.comboBox_AddSkin.AutoCompleteMode = System.Windows.Forms.AutoCompleteMode.Suggest;
+            this.comboBox_AddSkin.AutoCompleteSource = System.Windows.Forms.AutoCompleteSource.ListItems;
+            this.comboBox_AddSkin.Location = new System.Drawing.Point(8, 30);
+            this.comboBox_AddSkin.MaxDropDownItems = 20;
+            this.comboBox_AddSkin.Name = "comboBox_AddSkin";
+            this.comboBox_AddSkin.Size = new System.Drawing.Size(249, 24);
+            this.comboBox_AddSkin.TabIndex = 15;
             // 
             // groupBox_MODEX
             // 
@@ -853,7 +856,7 @@ namespace DCE_Manager
         private GroupBox groupBox_Livery;
         private ListBox listBoxBasesAlternat;
         private Label labelBasesAdd;
-        private TextBox textBox_AddSkin;
+        private ComboBox comboBox_AddSkin;
         private Button button_AddSkin;
         private Button button_base_plus;
         private ComboBox comboBox_All_bases;

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -37,6 +38,8 @@ namespace DCE_Manager
                     if (State.NextFormationId < 1) State.NextFormationId = 1;
                 }
 
+                State.Axes = LoadAxes(lua["wargame_axes"] as LuaTable);
+
                 LuaTable zonesLua = lua["wargame_zones"] as LuaTable;
                 if (zonesLua == null)
                 {
@@ -72,14 +75,23 @@ namespace DCE_Manager
                     string supplyRoute = zoneLua["supplyRoute"]?.ToString();
                     zone.SupplyRoute = string.IsNullOrEmpty(supplyRoute) ? WargameSupplyRoute.Road : supplyRoute;
 
+                    zone.LandingTarget = zoneLua["landingTarget"]?.ToString() ?? "";
+                    zone.SupplyFlag = zoneLua["supplyFlag"]?.ToString() ?? "";
+                    zone.NavalSupport = ToDouble(zoneLua["navalSupport"]);
+                    zone.NavalFlag = zoneLua["navalFlag"]?.ToString() ?? "";
+
                     zone.Formations = LoadFormations(zoneLua["formations"] as LuaTable);
-                    zone.Irregular = LoadIrregular(zoneLua["irregular"] as LuaTable);
+                    //zone.Irregular = LoadIrregular(zoneLua["irregular"] as LuaTable);
                     zone.Neighbors = LoadStringArray(zoneLua["neighbors"] as LuaTable);
                     zone.DcsPoints = LoadPoints(zoneLua["dcsPoints"] as LuaTable);
 
                     result.Add(zone);
                 }
             }
+
+            WargameAxisPathFinder.RecomputeAll(State.Axes, result);
+
+            WargameAxisPathFinder.RememberAttackers(State.Axes, result);
 
             return result;
         }
@@ -113,6 +125,9 @@ namespace DCE_Manager
                 // Garde-fou : un multiplicateur à zéro rendrait la formation inutile
                 if (f.Multiplier <= 0) f.Multiplier = 1;
 
+                // Vague : absente des anciens fichiers -> vague 1
+                f.Wave = entry["wave"] == null ? 1 : Math.Max(0, (int)ToDouble(entry["wave"]));
+
                 list.Add(f);
 
                 i++;
@@ -121,16 +136,49 @@ namespace DCE_Manager
             return list;
         }
 
-        private WargameIrregularMarker LoadIrregular(LuaTable table)
+        private static List<WargameAxis> LoadAxes(LuaTable table)
         {
-            if (table == null) return null;
+            var result = new List<WargameAxis>();
+            if (table == null) return result;
 
-            return new WargameIrregularMarker
+            foreach (object key in table.Keys)
             {
-                Active = table["active"] is bool b && b,
-                ResidualStock = (int)ToDouble(table["residualStock"]),
-            };
+                LuaTable entry = table[key] as LuaTable;
+                if (entry == null) continue;
+
+                var axis = new WargameAxis();
+                axis.Name = Convert.ToString(entry["name"]) ?? "";
+                axis.StartZoneId = Convert.ToString(entry["start"]) ?? "";
+                axis.EndZoneId = Convert.ToString(entry["end"]) ?? "";
+                axis.ActivationFlag = Convert.ToString(entry["flag"]) ?? "";
+
+                // Camp attaquant choisi (absent = automatique)
+                string side = (Convert.ToString(entry["side"]) ?? "").Trim().ToLowerInvariant();
+                axis.Side = (side == WargameSide.Blue || side == WargameSide.Red) ? side : "";
+
+                // Zones de passage, dans l'ordre. Absent (ancien fichier) = axe direct.
+                LuaTable viaLua = entry["via"] as LuaTable;
+                if (viaLua != null)
+                {
+                    int i = 1;
+                    while (true)
+                    {
+                        object value = viaLua[i];
+                        if (value == null) break;
+
+                        string id = Convert.ToString(value);
+                        if (!string.IsNullOrEmpty(id)) axis.ViaZoneIds.Add(id);
+
+                        i++;
+                    }
+                }
+
+                result.Add(axis);
+            }
+
+            return result;
         }
+
 
         private List<string> LoadStringArray(LuaTable table)
         {

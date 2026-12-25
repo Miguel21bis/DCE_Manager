@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -50,6 +51,38 @@ namespace DCE_Manager.Utils
             info.Arguments = @"..\..\..\ScriptsMod." + info.EnvironmentVariables["versionPackageICM"] + @"\" + luaScriptName;
 
             return info;
+        }
+
+        // Missions de test : fichiers ScriptsMod.<version>\TestMissions\TEST_<nom>.lua -> liste des <nom>, triée.
+        // La version vient de Init\path.bat de la campagne, comme pour le lancement : la liste affichée est donc
+        // exactement ce que BAT_TestMission.lua ira chercher. Liste vide si rien n'est trouvé.
+        public static List<string> ListTestMissions(string campaignFolder)
+        {
+            var names = new List<string>();
+
+            LaunchInfo info = Parse("", campaignFolder, "BAT_TestMission.lua");   // batPath inutile ici : le nom du script est donné
+            if (info == null)
+                return names;
+
+            string testFolder = Path.GetFullPath(Path.Combine(campaignFolder,
+                @"..\..\..\ScriptsMod." + info.EnvironmentVariables["versionPackageICM"], "TestMissions"));
+
+            if (!Directory.Exists(testFolder))
+                return names;
+
+            foreach (string file in Directory.GetFiles(testFolder, "TEST_*.lua"))
+            {
+                // Windows : le filtre "*.lua" accepte aussi ".luac" etc. -> on revérifie l'extension
+                if (!file.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string name = Path.GetFileNameWithoutExtension(file).Substring("TEST_".Length);
+                if (name.Length > 0)
+                    names.Add(name);
+            }
+
+            names.Sort(StringComparer.OrdinalIgnoreCase);
+            return names;
         }
     }
 }

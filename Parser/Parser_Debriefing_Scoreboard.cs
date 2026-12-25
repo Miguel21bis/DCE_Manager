@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -32,6 +32,11 @@ namespace DCE_Manager
             "Rescue", "Crashed", "Ejected", "MIA", "Rescued", "POW", "Dead"
         };
 
+        // Seuls les dossiers Mission_NN sont parcourus : les autres sous-dossiers (mission_02_a_prepa, ...) sont manuels et ignorés
+        private static readonly Regex RxMissionFolder = new Regex(@"^Mission_\d+$", RegexOptions.IgnoreCase);
+
+        private static readonly Regex RxDebriefingFile = new Regex(@"Debriefing\s+(\d+)\.txt$", RegexOptions.IgnoreCase);
+
         // Cherche le dossier Debriefing de la campagne, prend le fichier "Debriefing N.txt"
         // avec le N le plus élevé, et en extrait le tableau Scoreboard.
         public List<ScoreboardEntry> LoadLatestScoreboard(string campaignName)
@@ -50,20 +55,39 @@ namespace DCE_Manager
         }
 
         // Les fichiers sont nommés "Debriefing 7.txt", "Debriefing 15.txt", etc.
+        // Rangement actuel : Debriefing\Mission_NN\Debriefing N.txt. Ancien rangement (à plat) :
+        // Debriefing\Debriefing N.txt, gardé en repli.
         // On prend celui avec le plus grand numéro (pas la date de modif, plus fiable).
+        // À numéro égal, le dossier Mission_NN passe avant l'ancien emplacement à plat.
         private string FindLatestDebriefingFile(string folder)
         {
             if (!Directory.Exists(folder))
                 return null;
 
-            var regex = new Regex(@"Debriefing\s+(\d+)\.txt$", RegexOptions.IgnoreCase);
-
             string best = null;
             int bestNum = -1;
 
+            // 1. Rangement actuel
+            foreach (string sub in Directory.GetDirectories(folder))
+            {
+                if (!RxMissionFolder.IsMatch(Path.GetFileName(sub)))
+                    continue;
+
+                KeepLatest(sub, ref best, ref bestNum);
+            }
+
+            // 2. Repli : ancien rangement à plat (ne l'emporte que s'il a un numéro strictement plus grand)
+            KeepLatest(folder, ref best, ref bestNum);
+
+            return best;
+        }
+
+        // Compare les "Debriefing N.txt" de CE dossier (sans descendre plus bas) au meilleur trouvé jusqu'ici
+        private void KeepLatest(string folder, ref string best, ref int bestNum)
+        {
             foreach (string file in Directory.GetFiles(folder, "Debriefing*.txt"))
             {
-                Match m = regex.Match(Path.GetFileName(file));
+                Match m = RxDebriefingFile.Match(Path.GetFileName(file));
                 if (!m.Success) continue;
 
                 int num = int.Parse(m.Groups[1].Value);
@@ -73,8 +97,6 @@ namespace DCE_Manager
                     best = file;
                 }
             }
-
-            return best;
         }
 
         private List<ScoreboardEntry> ParseScoreboard(string[] lines)

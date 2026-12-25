@@ -25,6 +25,8 @@ namespace DCE_Manager
             sb.AppendLine("}");
             sb.AppendLine();
 
+            WriteAxes(sb, state);
+
             sb.AppendLine("wargame_zones = ");
             sb.AppendLine("{");
 
@@ -38,6 +40,43 @@ namespace DCE_Manager
             File.WriteAllText(pathFile, sb.ToString());
 
             FormUtils.LogRegister("Saver_WargameZoneInit | " + zones.Count + " zone(s) écrite(s) dans " + pathFile);
+        }
+
+        private static void WriteAxes(StringBuilder sb, WargameState state)
+        {
+            sb.AppendLine("wargame_axes = ");
+            sb.AppendLine("{");
+            if (state != null)
+            {
+                int index = 1;
+                foreach (WargameAxis axis in state.Axes)
+                {
+                    sb.AppendLine("\t[" + index + "] = ");
+                    sb.AppendLine("\t{");
+                    sb.AppendLine("\t\t[\"name\"] = \"" + Escape(axis.Name) + "\",");
+                    sb.AppendLine("\t\t[\"start\"] = \"" + Escape(axis.StartZoneId) + "\",");
+                    sb.AppendLine("\t\t[\"end\"] = \"" + Escape(axis.EndZoneId) + "\",");
+                    sb.AppendLine("\t\t[\"flag\"] = \"" + Escape(axis.ActivationFlag) + "\",");
+
+                    if (!string.IsNullOrEmpty(axis.Side))
+                        sb.AppendLine("\t\t[\"side\"] = \"" + Escape(axis.Side) + "\",");
+
+                    sb.AppendLine("\t\t[\"via\"] = ");
+                    sb.AppendLine("\t\t{");
+                    int viaIndex = 1;
+                    foreach (string via in axis.ViaZoneIds)
+                    {
+                        sb.AppendLine("\t\t\t[" + viaIndex + "] = \"" + Escape(via) + "\",");
+                        viaIndex++;
+                    }
+                    sb.AppendLine("\t\t},");
+
+                    sb.AppendLine("\t},");
+                    index++;
+                }
+            }
+            sb.AppendLine("}");
+            sb.AppendLine();
         }
 
         private static void WriteZone(StringBuilder sb, WargameZoneData zone)
@@ -55,8 +94,21 @@ namespace DCE_Manager
             sb.AppendLine("\t\t[\"terrain\"] = \"" + Escape(zone.Terrain) + "\",");
             sb.AppendLine("\t\t[\"supplyRoute\"] = \"" + Escape(zone.SupplyRoute) + "\",");
 
+            // Plan de débarquement : plage visée par défaut (écrit seulement si renseignée)
+            if (!string.IsNullOrEmpty(zone.LandingTarget))
+                sb.AppendLine("\t\t[\"landingTarget\"] = \"" + Escape(zone.LandingTarget) + "\",");
+
+            // Plan de débarquement : flag qui active le ravitaillement par mer (facultatif)
+            if (zone.NavalSupport > 0)
+                sb.AppendLine("\t\t[\"navalSupport\"] = " + FormatNumber(zone.NavalSupport) + ",");
+            if (!string.IsNullOrEmpty(zone.NavalFlag))
+                sb.AppendLine("\t\t[\"navalFlag\"] = \"" + Escape(zone.NavalFlag) + "\",");
+
+            if (!string.IsNullOrEmpty(zone.SupplyFlag))
+                sb.AppendLine("\t\t[\"supplyFlag\"] = \"" + Escape(zone.SupplyFlag) + "\",");
+
             WriteFormations(sb, zone.Formations);
-            WriteIrregular(sb, zone.Irregular);
+            //WriteIrregular(sb, zone.Irregular);
             WriteNeighbors(sb, zone.Neighbors);
             WritePoints(sb, zone.DcsPoints);
 
@@ -79,14 +131,15 @@ namespace DCE_Manager
                 sb.AppendLine("\t\t\t\t[\"side\"] = \"" + Escape(f.Side) + "\",");
                 sb.AppendLine("\t\t\t\t[\"multiplier\"] = " + f.Multiplier + ",");
                 sb.AppendLine("\t\t\t\t[\"forcePower\"] = " + FormatNumber(f.ForcePower) + ",");
+                sb.AppendLine("\t\t\t\t[\"wave\"] = " + f.Wave + ",");
                 sb.AppendLine("\t\t\t\t[\"priority\"] = " + f.Priority + ",");
                 sb.AppendLine("\t\t\t\t[\"attributes\"] = \"" + Escape(string.Join(",", f.Attributes)) + "\",");
                 sb.AppendLine("\t\t\t\t[\"firepowerMin\"] = " + FormatNumber(f.FirepowerMin) + ",");
                 sb.AppendLine("\t\t\t\t[\"firepowerMax\"] = " + FormatNumber(f.FirepowerMax) + ",");
-                sb.AppendLine("\t\t\t\t[\"priority\"] = " + f.Priority + ",");
-                sb.AppendLine("\t\t\t\t[\"attributes\"] = \"" + Escape(string.Join(",", f.Attributes)) + "\",");
-                sb.AppendLine("\t\t\t\t[\"firepowerMin\"] = " + FormatNumber(f.FirepowerMin) + ",");
-                sb.AppendLine("\t\t\t\t[\"firepowerMax\"] = " + FormatNumber(f.FirepowerMax) + ",");
+                //sb.AppendLine("\t\t\t\t[\"priority\"] = " + f.Priority + ",");
+                //sb.AppendLine("\t\t\t\t[\"attributes\"] = \"" + Escape(string.Join(",", f.Attributes)) + "\",");
+                //sb.AppendLine("\t\t\t\t[\"firepowerMin\"] = " + FormatNumber(f.FirepowerMin) + ",");
+                //sb.AppendLine("\t\t\t\t[\"firepowerMax\"] = " + FormatNumber(f.FirepowerMax) + ",");
                 sb.AppendLine("\t\t\t},");
                 index++;
             }
@@ -94,14 +147,6 @@ namespace DCE_Manager
             sb.AppendLine("\t\t},");
         }
 
-        private static void WriteIrregular(StringBuilder sb, WargameIrregularMarker irregular)
-        {
-            sb.AppendLine("\t\t[\"irregular\"] = ");
-            sb.AppendLine("\t\t{");
-            sb.AppendLine("\t\t\t[\"active\"] = " + (irregular != null && irregular.Active ? "true" : "false") + ",");
-            sb.AppendLine("\t\t\t[\"residualStock\"] = " + (irregular?.ResidualStock ?? 0) + ",");
-            sb.AppendLine("\t\t},");
-        }
 
         private static void WriteNeighbors(StringBuilder sb, List<string> neighbors)
         {

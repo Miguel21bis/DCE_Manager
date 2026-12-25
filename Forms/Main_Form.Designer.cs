@@ -51,7 +51,6 @@ namespace DCE_Manager
             this.but_PATH_SAVE = new System.Windows.Forms.Button();
             this.box_OVGME = new System.Windows.Forms.GroupBox();
             this.label_sub_OVGME = new System.Windows.Forms.Label();
-            this.pic_OVGME = new System.Windows.Forms.PictureBox();
             this.label_OVGME_b = new System.Windows.Forms.Label();
             this.Box_DCS_SavedGame = new System.Windows.Forms.GroupBox();
             this.label_subLabel_SavedGame_Folder = new System.Windows.Forms.Label();
@@ -97,15 +96,10 @@ namespace DCE_Manager
             this.ScriptModInstalledVersion = new System.Windows.Forms.Label();
             this.ScriptsModUpdateButton = new System.Windows.Forms.Button();
             this.ScriptsModAvailableVersion = new System.Windows.Forms.Label();
-            this.tabPageLeftNews = new System.Windows.Forms.TabPage();
+            this.tabPageLeftCatalog = new System.Windows.Forms.TabPage();
             this.panel_News = new System.Windows.Forms.Panel();
             this.textBox_News = new System.Windows.Forms.TextBox();
-            this.tabPageLeft_Tools = new System.Windows.Forms.TabPage();
-            this.textBox_ASTI = new System.Windows.Forms.TextBox();
-            this.label6 = new System.Windows.Forms.Label();
-            this.label2 = new System.Windows.Forms.Label();
-            this.but_ASTI = new System.Windows.Forms.Button();
-            this.button_theWay = new System.Windows.Forms.Button();
+            this.tabPageLeft_Liveries = new System.Windows.Forms.TabPage();
             this.tabPageLeft_Options = new System.Windows.Forms.TabPage();
             this.pictureBox4 = new System.Windows.Forms.PictureBox();
             this.pic_preferences = new System.Windows.Forms.PictureBox();
@@ -152,7 +146,6 @@ namespace DCE_Manager
             this.panel_install_campaign.SuspendLayout();
             this.panel_PATH.SuspendLayout();
             this.box_OVGME.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.pic_OVGME)).BeginInit();
             this.Box_DCS_SavedGame.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.pic_SavedGame)).BeginInit();
             this.Box_DCS_Root.SuspendLayout();
@@ -169,8 +162,7 @@ namespace DCE_Manager
             this.groupBox_Update_ScriptMod.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox_ScriptsMod_Status)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox_Update_ScriptsMod)).BeginInit();
-            this.tabPageLeftNews.SuspendLayout();
-            this.tabPageLeft_Tools.SuspendLayout();
+            this.tabPageLeftCatalog.SuspendLayout();
             this.tabPageLeft_Options.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox4)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.pic_preferences)).BeginInit();
@@ -271,20 +263,19 @@ namespace DCE_Manager
             // 
             // tabControl_LEFT
             // 
-            this.tabControl_LEFT.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
-            | System.Windows.Forms.AnchorStyles.Left)
-            | System.Windows.Forms.AnchorStyles.Right)));
+            this.tabControl_LEFT.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left)));
             this.tabControl_LEFT.Controls.Add(this.tabPageLeft_Install);
             this.tabControl_LEFT.Controls.Add(this.tabPageLeft_Campaigns);
             this.tabControl_LEFT.Controls.Add(this.tabPageLeft_Update);
-            this.tabControl_LEFT.Controls.Add(this.tabPageLeftNews);
-            this.tabControl_LEFT.Controls.Add(this.tabPageLeft_Tools);
+            this.tabControl_LEFT.Controls.Add(this.tabPageLeftCatalog);
+            this.tabControl_LEFT.Controls.Add(this.tabPageLeft_Liveries);
             this.tabControl_LEFT.Controls.Add(this.tabPageLeft_Options);
             this.tabControl_LEFT.Controls.Add(this.tabPageLeft_About);
             this.tabControl_LEFT.Location = new System.Drawing.Point(3, 53);
             this.tabControl_LEFT.Name = "tabControl_LEFT";
             this.tabControl_LEFT.SelectedIndex = 0;
-            this.tabControl_LEFT.Size = new System.Drawing.Size(816, 627);
+            this.tabControl_LEFT.Size = new System.Drawing.Size(809, 627);
             this.tabControl_LEFT.TabIndex = 18;
             // 
             // tabPageLeft_Install
@@ -295,7 +286,7 @@ namespace DCE_Manager
             this.tabPageLeft_Install.Location = new System.Drawing.Point(4, 22);
             this.tabPageLeft_Install.Name = "tabPageLeft_Install";
             this.tabPageLeft_Install.Padding = new System.Windows.Forms.Padding(3);
-            this.tabPageLeft_Install.Size = new System.Drawing.Size(808, 601);
+            this.tabPageLeft_Install.Size = new System.Drawing.Size(801, 601);
             this.tabPageLeft_Install.TabIndex = 0;
             this.tabPageLeft_Install.Text = "Install";
             // 
@@ -305,7 +296,7 @@ namespace DCE_Manager
             this.panel_install_campaign.Controls.Add(this.label_install_campaign);
             this.panel_install_campaign.Controls.Add(this.dropZoneControl1);
             this.panel_install_campaign.Controls.Add(this.button_InstallCampaign);
-            this.panel_install_campaign.Location = new System.Drawing.Point(74, 299);
+            this.panel_install_campaign.Location = new System.Drawing.Point(74, 336);
             this.panel_install_campaign.Name = "panel_install_campaign";
             this.panel_install_campaign.Size = new System.Drawing.Size(658, 186);
             this.panel_install_campaign.TabIndex = 28;
@@ -348,7 +339,7 @@ namespace DCE_Manager
             this.panel_PATH.Location = new System.Drawing.Point(74, 26);
             this.panel_PATH.Margin = new System.Windows.Forms.Padding(2);
             this.panel_PATH.Name = "panel_PATH";
-            this.panel_PATH.Size = new System.Drawing.Size(658, 250);
+            this.panel_PATH.Size = new System.Drawing.Size(658, 263);
             this.panel_PATH.TabIndex = 26;
             // 
             // but_PATH_CANCEL
@@ -380,7 +371,6 @@ namespace DCE_Manager
             this.box_OVGME.Controls.Add(this.label_sub_OVGME);
             this.box_OVGME.Controls.Add(this.m_but_Install_Browse_OVGME);
             this.box_OVGME.Controls.Add(this.textBox_OvGME);
-            this.box_OVGME.Controls.Add(this.pic_OVGME);
             this.box_OVGME.Controls.Add(this.label_OVGME_b);
             this.box_OVGME.Location = new System.Drawing.Point(12, 172);
             this.box_OVGME.Margin = new System.Windows.Forms.Padding(2);
@@ -400,25 +390,15 @@ namespace DCE_Manager
             this.label_sub_OVGME.TabIndex = 10;
             this.label_sub_OVGME.Text = "...";
             // 
-            // pic_OVGME
-            // 
-            this.pic_OVGME.Image = global::DCE_Manager.Properties.Resources.icons8_warning_blue_30;
-            this.pic_OVGME.Location = new System.Drawing.Point(5, 15);
-            this.pic_OVGME.Name = "pic_OVGME";
-            this.pic_OVGME.Size = new System.Drawing.Size(28, 20);
-            this.pic_OVGME.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
-            this.pic_OVGME.TabIndex = 9;
-            this.pic_OVGME.TabStop = false;
-            // 
             // label_OVGME_b
             // 
-            this.label_OVGME_b.AutoSize = true;
             this.label_OVGME_b.Font = new System.Drawing.Font("Segoe UI Semibold", 9F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.label_OVGME_b.ImageAlign = System.Drawing.ContentAlignment.MiddleLeft;
             this.label_OVGME_b.Location = new System.Drawing.Point(62, 17);
             this.label_OVGME_b.Name = "label_OVGME_b";
-            this.label_OVGME_b.Size = new System.Drawing.Size(153, 15);
+            this.label_OVGME_b.Size = new System.Drawing.Size(200, 21);
             this.label_OVGME_b.TabIndex = 6;
-            this.label_OVGME_b.Text = "PATH_OVGME_MOD Folder";
+            this.label_OVGME_b.Text = "Mod manager (OvGME, others...)";
             // 
             // Box_DCS_SavedGame
             // 
@@ -528,15 +508,15 @@ namespace DCE_Manager
             this.tabPageLeft_Campaigns.Margin = new System.Windows.Forms.Padding(2);
             this.tabPageLeft_Campaigns.Name = "tabPageLeft_Campaigns";
             this.tabPageLeft_Campaigns.Padding = new System.Windows.Forms.Padding(2);
-            this.tabPageLeft_Campaigns.Size = new System.Drawing.Size(808, 601);
+            this.tabPageLeft_Campaigns.Size = new System.Drawing.Size(801, 601);
             this.tabPageLeft_Campaigns.TabIndex = 6;
             this.tabPageLeft_Campaigns.Text = "Campaigns";
             this.tabPageLeft_Campaigns.UseVisualStyleBackColor = true;
             // 
             // dataGridViewCampaigns
             // 
-            this.dataGridViewCampaigns.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
-            | System.Windows.Forms.AnchorStyles.Left)
+            this.dataGridViewCampaigns.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.dataGridViewCampaigns.AutoSizeColumnsMode = System.Windows.Forms.DataGridViewAutoSizeColumnsMode.Fill;
             this.dataGridViewCampaigns.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize;
@@ -559,7 +539,7 @@ namespace DCE_Manager
             this.tabPageLeft_Update.Controls.Add(this.groupBox_Update_ScriptMod);
             this.tabPageLeft_Update.Location = new System.Drawing.Point(4, 22);
             this.tabPageLeft_Update.Name = "tabPageLeft_Update";
-            this.tabPageLeft_Update.Size = new System.Drawing.Size(808, 601);
+            this.tabPageLeft_Update.Size = new System.Drawing.Size(801, 601);
             this.tabPageLeft_Update.TabIndex = 2;
             this.tabPageLeft_Update.Text = "Update";
             // 
@@ -926,18 +906,18 @@ namespace DCE_Manager
             this.ScriptsModAvailableVersion.TabIndex = 1;
             this.ScriptsModAvailableVersion.Text = "...";
             // 
-            // tabPageLeftNews
+            // tabPageLeftCatalog
             // 
-            this.tabPageLeftNews.BackColor = System.Drawing.SystemColors.Control;
-            this.tabPageLeftNews.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.tabPageLeftNews.Controls.Add(this.panel_News);
-            this.tabPageLeftNews.Controls.Add(this.textBox_News);
-            this.tabPageLeftNews.Location = new System.Drawing.Point(4, 22);
-            this.tabPageLeftNews.Name = "tabPageLeftNews";
-            this.tabPageLeftNews.Padding = new System.Windows.Forms.Padding(3);
-            this.tabPageLeftNews.Size = new System.Drawing.Size(808, 601);
-            this.tabPageLeftNews.TabIndex = 4;
-            this.tabPageLeftNews.Text = "News";
+            this.tabPageLeftCatalog.BackColor = System.Drawing.SystemColors.Control;
+            this.tabPageLeftCatalog.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+            this.tabPageLeftCatalog.Controls.Add(this.panel_News);
+            this.tabPageLeftCatalog.Controls.Add(this.textBox_News);
+            this.tabPageLeftCatalog.Location = new System.Drawing.Point(4, 22);
+            this.tabPageLeftCatalog.Name = "tabPageLeftCatalog";
+            this.tabPageLeftCatalog.Padding = new System.Windows.Forms.Padding(3);
+            this.tabPageLeftCatalog.Size = new System.Drawing.Size(801, 601);
+            this.tabPageLeftCatalog.TabIndex = 4;
+            this.tabPageLeftCatalog.Text = "News";
             // 
             // panel_News
             // 
@@ -958,67 +938,14 @@ namespace DCE_Manager
             this.textBox_News.Size = new System.Drawing.Size(672, 343);
             this.textBox_News.TabIndex = 3;
             // 
-            // tabPageLeft_Tools
+            // tabPageLeft_Liveries
             // 
-            this.tabPageLeft_Tools.BackColor = System.Drawing.SystemColors.Control;
-            this.tabPageLeft_Tools.Controls.Add(this.textBox_ASTI);
-            this.tabPageLeft_Tools.Controls.Add(this.label6);
-            this.tabPageLeft_Tools.Controls.Add(this.label2);
-            this.tabPageLeft_Tools.Controls.Add(this.but_ASTI);
-            this.tabPageLeft_Tools.Controls.Add(this.button_theWay);
-            this.tabPageLeft_Tools.Location = new System.Drawing.Point(4, 22);
-            this.tabPageLeft_Tools.Name = "tabPageLeft_Tools";
-            this.tabPageLeft_Tools.Padding = new System.Windows.Forms.Padding(3);
-            this.tabPageLeft_Tools.Size = new System.Drawing.Size(808, 601);
-            this.tabPageLeft_Tools.TabIndex = 5;
-            this.tabPageLeft_Tools.Text = "Tools";
-            // 
-            // textBox_ASTI
-            // 
-            this.textBox_ASTI.Location = new System.Drawing.Point(239, 174);
-            this.textBox_ASTI.Multiline = true;
-            this.textBox_ASTI.Name = "textBox_ASTI";
-            this.textBox_ASTI.ScrollBars = System.Windows.Forms.ScrollBars.Both;
-            this.textBox_ASTI.Size = new System.Drawing.Size(563, 235);
-            this.textBox_ASTI.TabIndex = 4;
-            this.textBox_ASTI.Text = resources.GetString("textBox_ASTI.Text");
-            // 
-            // label6
-            // 
-            this.label6.AutoSize = true;
-            this.label6.Location = new System.Drawing.Point(236, 32);
-            this.label6.Name = "label6";
-            this.label6.Size = new System.Drawing.Size(272, 13);
-            this.label6.TabIndex = 3;
-            this.label6.Text = "transforms LatLon positions into The Way compatbile file";
-            // 
-            // label2
-            // 
-            this.label2.AutoSize = true;
-            this.label2.Location = new System.Drawing.Point(236, 157);
-            this.label2.Name = "label2";
-            this.label2.Size = new System.Drawing.Size(136, 13);
-            this.label2.TabIndex = 2;
-            this.label2.Text = "All Static Template Importer";
-            // 
-            // but_ASTI
-            // 
-            this.but_ASTI.Location = new System.Drawing.Point(29, 152);
-            this.but_ASTI.Name = "but_ASTI";
-            this.but_ASTI.Size = new System.Drawing.Size(158, 23);
-            this.but_ASTI.TabIndex = 1;
-            this.but_ASTI.Text = "ASTI";
-            this.but_ASTI.UseVisualStyleBackColor = true;
-            this.but_ASTI.Click += new System.EventHandler(this.but_ASTI_Click);
-            // 
-            // button_theWay
-            // 
-            this.button_theWay.Location = new System.Drawing.Point(29, 29);
-            this.button_theWay.Name = "button_theWay";
-            this.button_theWay.Size = new System.Drawing.Size(158, 23);
-            this.button_theWay.TabIndex = 0;
-            this.button_theWay.Text = "The Way (futur)";
-            this.button_theWay.UseVisualStyleBackColor = true;
+            this.tabPageLeft_Liveries.Location = new System.Drawing.Point(4, 22);
+            this.tabPageLeft_Liveries.Name = "tabPageLeft_Liveries";
+            this.tabPageLeft_Liveries.Size = new System.Drawing.Size(801, 601);
+            this.tabPageLeft_Liveries.TabIndex = 8;
+            this.tabPageLeft_Liveries.Text = "Liveries";
+            this.tabPageLeft_Liveries.UseVisualStyleBackColor = true;
             // 
             // tabPageLeft_Options
             // 
@@ -1034,7 +961,7 @@ namespace DCE_Manager
             this.tabPageLeft_Options.Margin = new System.Windows.Forms.Padding(2);
             this.tabPageLeft_Options.Name = "tabPageLeft_Options";
             this.tabPageLeft_Options.Padding = new System.Windows.Forms.Padding(2);
-            this.tabPageLeft_Options.Size = new System.Drawing.Size(808, 601);
+            this.tabPageLeft_Options.Size = new System.Drawing.Size(801, 601);
             this.tabPageLeft_Options.TabIndex = 7;
             this.tabPageLeft_Options.Text = "Options";
             // 
@@ -1246,7 +1173,7 @@ namespace DCE_Manager
             this.tabPageLeft_About.Controls.Add(this.panel_About_Credit_Icon);
             this.tabPageLeft_About.Location = new System.Drawing.Point(4, 22);
             this.tabPageLeft_About.Name = "tabPageLeft_About";
-            this.tabPageLeft_About.Size = new System.Drawing.Size(808, 601);
+            this.tabPageLeft_About.Size = new System.Drawing.Size(801, 601);
             this.tabPageLeft_About.TabIndex = 3;
             this.tabPageLeft_About.Text = "About";
             // 
@@ -1439,10 +1366,10 @@ namespace DCE_Manager
             // 
             // panelRightView
             // 
-            this.panelRightView.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
+            this.panelRightView.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.panelRightView.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.panelRightView.Location = new System.Drawing.Point(862, 53);
+            this.panelRightView.Location = new System.Drawing.Point(855, 53);
             this.panelRightView.Name = "panelRightView";
             this.panelRightView.Size = new System.Drawing.Size(496, 593);
             this.panelRightView.TabIndex = 29;
@@ -1451,7 +1378,7 @@ namespace DCE_Manager
             // 
             this.panel_Down.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
             this.panel_Down.Controls.Add(this.button_EXIT);
-            this.panel_Down.Location = new System.Drawing.Point(862, 651);
+            this.panel_Down.Location = new System.Drawing.Point(855, 651);
             this.panel_Down.Margin = new System.Windows.Forms.Padding(2);
             this.panel_Down.Name = "panel_Down";
             this.panel_Down.Size = new System.Drawing.Size(496, 37);
@@ -1473,7 +1400,7 @@ namespace DCE_Manager
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.BackgroundImageLayout = System.Windows.Forms.ImageLayout.Center;
-            this.ClientSize = new System.Drawing.Size(1377, 699);
+            this.ClientSize = new System.Drawing.Size(1360, 687);
             this.Controls.Add(this.panel_Down);
             this.Controls.Add(this.panelRightView);
             this.Controls.Add(this.panel_top);
@@ -1481,7 +1408,7 @@ namespace DCE_Manager
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.KeyPreview = true;
             this.Name = "Main_Form";
-            this.Text = "DCE_Manager";
+            this.Text = "DCE_Manager - Validated by GC-22";
             this.tabControl_LEFT.ResumeLayout(false);
             this.tabPageLeft_Install.ResumeLayout(false);
             this.panel_install_campaign.ResumeLayout(false);
@@ -1490,7 +1417,6 @@ namespace DCE_Manager
             this.panel_PATH.PerformLayout();
             this.box_OVGME.ResumeLayout(false);
             this.box_OVGME.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.pic_OVGME)).EndInit();
             this.Box_DCS_SavedGame.ResumeLayout(false);
             this.Box_DCS_SavedGame.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.pic_SavedGame)).EndInit();
@@ -1512,10 +1438,8 @@ namespace DCE_Manager
             this.groupBox_Update_ScriptMod.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox_ScriptsMod_Status)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox_Update_ScriptsMod)).EndInit();
-            this.tabPageLeftNews.ResumeLayout(false);
-            this.tabPageLeftNews.PerformLayout();
-            this.tabPageLeft_Tools.ResumeLayout(false);
-            this.tabPageLeft_Tools.PerformLayout();
+            this.tabPageLeftCatalog.ResumeLayout(false);
+            this.tabPageLeftCatalog.PerformLayout();
             this.tabPageLeft_Options.ResumeLayout(false);
             this.tabPageLeft_Options.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox4)).EndInit();
@@ -1570,7 +1494,7 @@ namespace DCE_Manager
         private System.Windows.Forms.GroupBox groupBox_Update_DCE_M;
         public System.Windows.Forms.Button DCEManagerUpdateButton;
         public System.Windows.Forms.Label DCEManagerAvailableVersion;
-        public System.Windows.Forms.TabPage tabPageLeftNews;
+        public System.Windows.Forms.TabPage tabPageLeftCatalog;
         private System.Windows.Forms.TextBox textBox_News;
         public System.Windows.Forms.Label ScriptModInstalledVersion;
         public System.Windows.Forms.Label DCEManagerInstalledVersion;
@@ -1579,16 +1503,6 @@ namespace DCE_Manager
         private System.Windows.Forms.Label label12;
         private System.Windows.Forms.ToolTip toolTip3;
         private System.Windows.Forms.Panel panel_News;
-        private System.Windows.Forms.TabPage tabPageLeft_Tools;
-
-        private System.Windows.Forms.Button button_theWay;
-        
-
-        private System.Windows.Forms.Label label6;
-        private System.Windows.Forms.Label label2;
-
-        public System.Windows.Forms.Button but_ASTI;
-        private System.Windows.Forms.TextBox textBox_ASTI;
         public System.Windows.Forms.TabPage tabPageLeft_Campaigns;
         public System.Windows.Forms.DataGridView dataGridViewCampaigns;
         public System.Windows.Forms.Label ScriptsModStatusLabel;
@@ -1644,7 +1558,6 @@ namespace DCE_Manager
         private System.Windows.Forms.Label label_SavedGame_Folder;
         private System.Windows.Forms.GroupBox box_OVGME;
         private System.Windows.Forms.Label label_sub_OVGME;
-        public System.Windows.Forms.PictureBox pic_OVGME;
         private System.Windows.Forms.Label label_OVGME_b;
         public System.Windows.Forms.Button but_PATH_CANCEL;
         public System.Windows.Forms.Button but_PATH_SAVE;
@@ -1668,6 +1581,7 @@ namespace DCE_Manager
         private System.Windows.Forms.Label label_icons_by;
         private System.Windows.Forms.PictureBox pic_qrCodeScan;
         private System.Windows.Forms.Panel panel1;
+        private System.Windows.Forms.TabPage tabPageLeft_Liveries;
     }
 }
 
