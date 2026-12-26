@@ -385,6 +385,17 @@ namespace DCE_Manager
 
                 LiveryFinder.ReadFolderModName(lua, _data);
 
+
+                // fichier ou ScriptsMod a trouve chaque type d'avion (sert a Check Mods)
+                LuaTable entryPathLua = luaTable["EntryPathByType"] as LuaTable;
+                if (entryPathLua != null)
+                {
+                    foreach (object key in entryPathLua.Keys)
+                        if (entryPathLua[key] != null)
+                            _data.EntryPathByType[key.ToString()] = entryPathLua[key].ToString();
+                }
+                FormUtils.LogRegister("Entry paths (scriptsMod) | types=" + _data.EntryPathByType.Count);
+
                 Campaign_Edit_Grid_Sort.ReadHelicopters(lua);
 
                 LuaTable TabSquad = luaTable["TabSquad"] as LuaTable;

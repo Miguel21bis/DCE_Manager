@@ -457,13 +457,13 @@ namespace DCE_Manager.UserControls
             _mapWargameButton.Click += (s, e) => { _wgCampaign = _mapCampaign; EditWargame(); };
             _mapWargameHelp = MakeMapHelp(8, "Opens the wargame editor: zones, forces, axes, combat preview. (Campaign maker only.)");
 
-            var mapButton = new Button { Text = "Map...", Left = 8, Top = 98, Width = 150, Height = 30 };
+            var mapButton = new Button { Text = "MAP Campaign", Left = 8, Top = 98, Width = 150, Height = 30 };
             mapButton.Click += (s, e) => OpenMap(false);
 
-            var missionButton = new Button { Text = "Mission...", Left = 8, Top = 188, Width = 150, Height = 30 };
+            var missionButton = new Button { Text = "MAP Briefing", Left = 8, Top = 188, Width = 150, Height = 30 };
             missionButton.Click += (s, e) => OpenMap(true);
 
-            _mapDebriefButton = new Button { Text = "Debriefing...", Left = 8, Top = 278, Width = 150, Height = 30 };
+            _mapDebriefButton = new Button { Text = "MAP Debriefing", Left = 8, Top = 278, Width = 150, Height = 30 };
             _mapDebriefButton.Click += (s, e) => ShowDebriefMenu();
             _mapTip.SetToolTip(_mapDebriefButton, "DEBRIEFING MAP\nShows the events of a past mission (kills, ejections, bomb impacts) on the map.\nYou choose the mission in a list: one file is kept for each debriefing.");
 

@@ -47,6 +47,8 @@ namespace DCE_Manager.UserControls
             this.label2 = new System.Windows.Forms.Label();
             this.panel_accueil_Icones = new System.Windows.Forms.Panel();
             this.panel_Accueil_Syst_Status = new System.Windows.Forms.Panel();
+            this.label_accueil_satinize = new System.Windows.Forms.Label();
+            this.chkMissionScripting = new System.Windows.Forms.CheckBox();
             this.label_Accueil_PATH_SavedGames = new System.Windows.Forms.Label();
             this.label_Accueil_PATH_DCS = new System.Windows.Forms.Label();
             this.pic_Accueil_sanitize_status = new System.Windows.Forms.PictureBox();
@@ -55,8 +57,6 @@ namespace DCE_Manager.UserControls
             this.label5 = new System.Windows.Forms.Label();
             this.label4 = new System.Windows.Forms.Label();
             this.label_Systeme_Status = new System.Windows.Forms.Label();
-            this.chkMissionScripting = new System.Windows.Forms.CheckBox();
-            this.label_accueil_satinize = new System.Windows.Forms.Label();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBoxOvGME)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.pictureBox1)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.pic_Accueil_DCS)).BeginInit();
@@ -180,7 +180,7 @@ namespace DCE_Manager.UserControls
             this.panel_accueil_Info.Controls.Add(this.label9);
             this.panel_accueil_Info.Controls.Add(this.label2);
             this.panel_accueil_Info.Controls.Add(this.label_Accueil_DceManager_Ver);
-            this.panel_accueil_Info.Location = new System.Drawing.Point(13, 425);
+            this.panel_accueil_Info.Location = new System.Drawing.Point(13, 458);
             this.panel_accueil_Info.Name = "panel_accueil_Info";
             this.panel_accueil_Info.Size = new System.Drawing.Size(464, 107);
             this.panel_accueil_Info.TabIndex = 48;
@@ -257,7 +257,7 @@ namespace DCE_Manager.UserControls
             this.panel_accueil_Icones.Controls.Add(this.pic_Accueil_DCS);
             this.panel_accueil_Icones.Location = new System.Drawing.Point(13, 13);
             this.panel_accueil_Icones.Name = "panel_accueil_Icones";
-            this.panel_accueil_Icones.Size = new System.Drawing.Size(464, 276);
+            this.panel_accueil_Icones.Size = new System.Drawing.Size(464, 309);
             this.panel_accueil_Icones.TabIndex = 49;
             // 
             // panel_Accueil_Syst_Status
@@ -273,10 +273,34 @@ namespace DCE_Manager.UserControls
             this.panel_Accueil_Syst_Status.Controls.Add(this.label5);
             this.panel_Accueil_Syst_Status.Controls.Add(this.label4);
             this.panel_Accueil_Syst_Status.Controls.Add(this.label_Systeme_Status);
-            this.panel_Accueil_Syst_Status.Location = new System.Drawing.Point(13, 295);
+            this.panel_Accueil_Syst_Status.Location = new System.Drawing.Point(13, 328);
             this.panel_Accueil_Syst_Status.Name = "panel_Accueil_Syst_Status";
             this.panel_Accueil_Syst_Status.Size = new System.Drawing.Size(464, 124);
             this.panel_Accueil_Syst_Status.TabIndex = 50;
+            // 
+            // label_accueil_satinize
+            // 
+            this.label_accueil_satinize.Font = new System.Drawing.Font("Segoe UI", 9.75F, System.Drawing.FontStyle.Italic, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.label_accueil_satinize.Location = new System.Drawing.Point(190, 84);
+            this.label_accueil_satinize.Name = "label_accueil_satinize";
+            this.label_accueil_satinize.Size = new System.Drawing.Size(192, 20);
+            this.label_accueil_satinize.TabIndex = 55;
+            this.label_accueil_satinize.Text = "Mod MissionScripting (os/io)";
+            this.label_accueil_satinize.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            this.label_accueil_satinize.Click += new System.EventHandler(this.pict_accueil_satinize_Click);
+            // 
+            // chkMissionScripting
+            // 
+            this.chkMissionScripting.AutoSize = true;
+            this.chkMissionScripting.Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.chkMissionScripting.Location = new System.Drawing.Point(15, 87);
+            this.chkMissionScripting.Margin = new System.Windows.Forms.Padding(2);
+            this.chkMissionScripting.Name = "chkMissionScripting";
+            this.chkMissionScripting.Size = new System.Drawing.Size(65, 17);
+            this.chkMissionScripting.TabIndex = 54;
+            this.chkMissionScripting.Text = "satinize";
+            this.chkMissionScripting.UseVisualStyleBackColor = true;
+            this.chkMissionScripting.Click += new System.EventHandler(this.chkMissionScripting_Click);
             // 
             // label_Accueil_PATH_SavedGames
             // 
@@ -358,30 +382,6 @@ namespace DCE_Manager.UserControls
             this.label_Systeme_Status.TabIndex = 0;
             this.label_Systeme_Status.Text = "SYSTEME STATUS";
             this.label_Systeme_Status.Click += new System.EventHandler(this.label_Systeme_Status_Click);
-            // 
-            // chkMissionScripting
-            // 
-            this.chkMissionScripting.AutoSize = true;
-            this.chkMissionScripting.Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.chkMissionScripting.Location = new System.Drawing.Point(15, 87);
-            this.chkMissionScripting.Margin = new System.Windows.Forms.Padding(2);
-            this.chkMissionScripting.Name = "chkMissionScripting";
-            this.chkMissionScripting.Size = new System.Drawing.Size(65, 17);
-            this.chkMissionScripting.TabIndex = 54;
-            this.chkMissionScripting.Text = "satinize";
-            this.chkMissionScripting.UseVisualStyleBackColor = true;
-            this.chkMissionScripting.Click += new System.EventHandler(this.chkMissionScripting_Click);
-            //
-            // label_accueil_satinize
-            // 
-            this.label_accueil_satinize.Font = new System.Drawing.Font("Segoe UI", 9.75F, System.Drawing.FontStyle.Italic, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.label_accueil_satinize.Location = new System.Drawing.Point(190, 84);
-            this.label_accueil_satinize.Name = "label_accueil_satinize";
-            this.label_accueil_satinize.Size = new System.Drawing.Size(192, 20);
-            this.label_accueil_satinize.TabIndex = 55;
-            this.label_accueil_satinize.Text = "Mod MissionScripting (os/io)";
-            this.label_accueil_satinize.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.label_accueil_satinize.Click += new System.EventHandler(this.pict_accueil_satinize_Click);
             // 
             // ucHome
             // 

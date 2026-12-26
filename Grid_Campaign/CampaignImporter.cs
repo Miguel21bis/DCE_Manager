@@ -37,8 +37,10 @@ namespace DCE_Manager
         // onProgress(pourcentage, dossier parent en cours) : facultatif, appelé uniquement
         // quand le dossier parent change (pas à chaque fichier, trop de bruit sur des livrées
         // avec des centaines de textures).
+        // renameTo : facultatif, installe la campagne sous ce nom (dossier, .miz, .cmp, .png), directement
+        // à l'extraction, sans refaire une copie du zip. Renvoie alors ce nom.
         public static string ExtractExportedCampaignZip(string zipPath, string campaignsRoot, string savedGamesRoot,
-            Action<int, string> onProgress = null)
+            Action<int, string> onProgress = null, string renameTo = null)
         {
             using (var archive = ZipFile.OpenRead(zipPath))
             {
@@ -68,20 +70,26 @@ namespace DCE_Manager
 
                     string destPath;
 
+                    // nom de l'entrée une fois installée (les livrées ne sont jamais renommées)
+                    string entryName = entry.FullName;
+
+                    if (renameTo != null && !isLiveryEntry)
+                        entryName = CampaignInstallChoice.MapEntryName(entryName, nameCamp, renameTo);
+
                     if (isLiveryEntry)
                     {
                         // Liveries/<type>/<livery>/... -> Saved Games\Liveries\<type>\<livery>\...
                         destPath = Path.Combine(savedGamesRoot, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
                     }
-                    else if (entry.FullName.StartsWith(nameCamp + "/"))
+                    else if (entryName.StartsWith((renameTo ?? nameCamp) + "/"))
                     {
                         // Contenu du dossier de campagne : NomCampagne/... -> campaignsRoot\NomCampagne\...
-                        destPath = Path.Combine(campaignsRoot, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
+                        destPath = Path.Combine(campaignsRoot, entryName.Replace('/', Path.DirectorySeparatorChar));
                     }
                     else
                     {
                         // Fichier satellite (.miz/.cmp/.png) posé à la racine du zip -> campaignsRoot directement.
-                        destPath = Path.Combine(campaignsRoot, entry.FullName);
+                        destPath = Path.Combine(campaignsRoot, entryName);
                     }
 
                     if (isFolderEntry)
@@ -119,7 +127,7 @@ namespace DCE_Manager
 
                 FormUtils.LogRegister("CampaignImporter | Import terminé pour '" + nameCamp + "' depuis " + zipPath);
 
-                return nameCamp;
+                return renameTo ?? nameCamp;
             }
         }
     }

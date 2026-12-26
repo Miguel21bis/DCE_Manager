@@ -1,4 +1,9 @@
 
+V16.50.129
+
+FIX: Catalog: campaigns made with "Export campaign" can now be downloaded
+FIX: Mods: some installed mods were not detected
+
 V16.50.128
 
 NOTE: everything about the Wargame is not finished yet. The Wargame itself cannot be used for now.

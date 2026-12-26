@@ -138,17 +138,17 @@ namespace DCE_Manager
                 List<InstalledMod> installed = InstalledMods.Scan(savedGames).Where(m => m.Installed).ToList();
                 List<AircraftHit> hits = InstalledMods.FindAircraft(installed, types);
 
-                //// LOG de diagnostic : ce qui a ete scanne et ce qui a ete relie (a retirer quand tout marche)
-                //var lg = new StringBuilder("RequiredMods | " + nameCamp + " | Saved Games = " + savedGames);
-                //foreach (InstalledMod m in InstalledMods.Scan(savedGames))
-                //    lg.Append("\r\n    scan " + (m.Aircraft ? "aircraft" : "tech    ") + " | folder=" + m.Folder + " | id=" + m.PluginId
-                //        + " | installed=" + m.Installed + " | version=" + m.Version);
-                //lg.Append("\r\n    OOB types : " + string.Join(", ", types.ToArray()));
-                //foreach (string t in types)
-                //    lg.Append("\r\n    type " + t + " -> " + (hits.Any(h => Same(h.Type, t)) ? string.Join(" ; ", hits.Where(h => Same(h.Type, t)).Select(h => h.Mod.Folder + " (" + h.Where + ")").ToArray()) : "no mod (official aircraft?)"));
-                //foreach (KeyValuePair<string, List<string>> a in asked)
-                //    lg.Append("\r\n    asked " + a.Key + " -> " + (installed.Any(m => Same(m.PluginId, a.Key)) ? string.Join(" ; ", installed.Where(m => Same(m.PluginId, a.Key)).Select(m => m.Folder).ToArray()) : "NO installed mod has this plugin id"));
-                //FormUtils.LogRegister(lg.ToString());
+                // LOG de diagnostic : ce qui a ete scanne et ce qui a ete relie (a retirer quand tout marche)
+                var lg = new StringBuilder("RequiredMods | " + nameCamp + " | Saved Games = " + savedGames);
+                foreach (InstalledMod m in InstalledMods.Scan(savedGames))
+                    lg.Append("\r\n    scan " + (m.Aircraft ? "aircraft" : "tech    ") + " | folder=" + m.Folder + " | id=" + m.PluginId
+                        + " | installed=" + m.Installed + " | version=" + m.Version);
+                lg.Append("\r\n    OOB types : " + string.Join(", ", types.ToArray()));
+                foreach (string t in types)
+                    lg.Append("\r\n    type " + t + " -> " + (hits.Any(h => Same(h.Type, t)) ? string.Join(" ; ", hits.Where(h => Same(h.Type, t)).Select(h => h.Mod.Folder + " (" + h.Where + ")").ToArray()) : "no mod (official aircraft?)"));
+                foreach (KeyValuePair<string, List<string>> a in asked)
+                    lg.Append("\r\n    asked " + a.Key + " -> " + (installed.Any(m => Same(m.PluginId, a.Key)) ? string.Join(" ; ", installed.Where(m => Same(m.PluginId, a.Key)).Select(m => m.Folder).ToArray()) : "NO installed mod has this plugin id"));
+                FormUtils.LogRegister(lg.ToString());
 
                 var lines = new List<RequiredModLine>();
                 var byMod = new Dictionary<InstalledMod, RequiredModLine>();
