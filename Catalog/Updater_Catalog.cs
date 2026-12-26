@@ -88,6 +88,7 @@ namespace DCE_Manager.Update
         private ToolStripDropDown _planeMenu;  // liste à cocher des appareils (avec ascenseur)
         private static HashSet<string> _allKeys = new HashSet<string>(); // noms de tout le catalogue (voir FindInstalled)
         private bool _userCancelled;        // vrai si l'utilisateur a cliqué sur Cancel (et pas une panne réseau)
+        private bool _reportShown;          // vrai si l'installation a déjà montré son rapport final
         private Panel _panel;               // panneau actuellement affiché dans l'onglet
 
         // Surveillance des téléchargements faits à la main (campagnes hébergées chez ED, bouton "Open page")
@@ -1177,6 +1178,7 @@ namespace DCE_Manager.Update
                         return null;
                 }
 
+                // Format "paquet complet"
                 using (ZipArchive archive = ZipFile.OpenRead(zipFile))
                 {
                     foreach (ZipArchiveEntry entry in archive.Entries)
@@ -1188,6 +1190,15 @@ namespace DCE_Manager.Update
                         if (m.Success)
                             return m.Groups[1].Value;
                     }
+                }
+
+                // Format "Export campagne"
+                if (CampaignImporter.LooksLikeExportedCampaignZip(zipFile))
+                {
+                    string name = CampaignInstallChoice.ReadExportFolderName(zipFile);
+
+                    if (name != "")
+                        return name;
                 }
             }
             catch (Exception ex)
@@ -1248,6 +1259,15 @@ namespace DCE_Manager.Update
 
             string installedFolder = null;
 
+            // "NOM VERSION - " reste devant le texte de progression (écrit par DownloadCampaign)
+            string prefix = "";
+            EventHandler showVersion = (s, e) =>
+            {
+                if (prefix != "" && !status.Text.StartsWith(prefix))
+                    status.Text = prefix + status.Text;
+            };
+            status.TextChanged += showVersion;
+
             try
             {
                 CampaignInfo info = new CampaignInfo();
@@ -1279,6 +1299,9 @@ namespace DCE_Manager.Update
                     info.DownloadUrl = assetUrl;
                 }
 
+                prefix = c.Name + " " + info.LatestVersion + "  -  ";
+                status.Text = "Downloading...";
+
                 Directory.CreateDirectory(Updater_Param.PathDownloadCampaigns);
 
                 // Ces deux labels sont demandés par DownloadCampaign mais ne sont pas affichés ici.
@@ -1307,7 +1330,7 @@ namespace DCE_Manager.Update
                     return;
                 }
 
-                installedFolder = InstallZipFile(c, info, zipFile, status, true);
+                installedFolder = await InstallAnyZipAsync(c, info, zipFile, status, true);
             }
             catch (Exception ex)
             {
@@ -1317,6 +1340,7 @@ namespace DCE_Manager.Update
             finally
             {
                 _downloading = false;
+                status.TextChanged -= showVersion;
 
                 // La carte a pu être reconstruite entre-temps (DisplayCatalog) : on ne touche que ce qui existe encore.
                 foreach (Button b in downloadButtons)
@@ -1331,9 +1355,29 @@ namespace DCE_Manager.Update
                 await FinishInstallAsync(c, installedFolder);
         }
 
+        // Choisit l'installation selon le format du zip.
+        private async Task<string> InstallAnyZipAsync(CatalogCampaign c, CampaignInfo info, string zipFile, Label status, bool ownsZip)
+        {
+            bool isExport = false;
+
+            try { isExport = CampaignImporter.LooksLikeExportedCampaignZip(zipFile); }
+            catch { } // zip illisible : InstallZipFile le refusera et le notera dans le log
+
+            // le format Export montre lui-même son rapport final
+            _reportShown = isExport;
+
+            if (!isExport)
+                return InstallZipFile(c, info, zipFile, status, ownsZip);
+
+            if (status != null && !status.IsDisposed)
+                status.Text = "Installing...";
+
+            return await form.InstallExportedCampaignAsync(zipFile);
+        }
+
         // Lit le zip, demande confirmation si le dossier existe déjà, puis installe.
         // Renvoie le nom du dossier installé, ou null (le message d'erreur a déjà été montré).
-        // ownsZip = vrai si le zip est dans notre dossier de téléchargement : un fichier invalide y est supprimé.
+        // ownsZip = vrai si le zip est dans notre dossier de téléchargement : un fichier invalide y est renommé en .refused.zip.
         // Un zip qui vient du dossier Téléchargements de l'utilisateur n'est JAMAIS supprimé.
         private string InstallZipFile(CatalogCampaign c, CampaignInfo info, string zipFile, Label status, bool ownsZip)
         {
@@ -1342,12 +1386,63 @@ namespace DCE_Manager.Update
 
             if (folderName == null)
             {
-                if (ownsZip)
+                string keptFile = zipFile;
+
+                // on ecrit dans le log ce que le zip contient, pour comprendre le refus
+                try
                 {
-                    try { File.Delete(zipFile); } catch { }
+                    using (ZipArchive archive = ZipFile.OpenRead(zipFile))
+                    {
+                        FormUtils.LogRegister("InstallZipFile : zip refused, " + archive.Entries.Count + " entries : " + zipFile);
+
+                        bool found = false;
+
+                        foreach (ZipArchiveEntry entry in archive.Entries)
+                        {
+                            if (entry.FullName.EndsWith("camp_init.lua", StringComparison.OrdinalIgnoreCase))
+                            {
+                                FormUtils.LogRegister("   camp_init.lua found here : " + entry.FullName);
+                                found = true;
+                            }
+                        }
+
+                        if (!found)
+                        {
+                            int n = 0;
+
+                            foreach (ZipArchiveEntry entry in archive.Entries)
+                            {
+                                FormUtils.LogRegister("   " + entry.FullName);
+                                if (++n >= 15) break;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    FormUtils.LogRegister("InstallZipFile : zip refused and unreadable : " + zipFile + " : " + ex.Message);
                 }
 
-                OfferDetailPage(c, "The downloaded file is not a valid DCE campaign package (no DCS_SavedGames_Path\\...\\Init\\camp_init.lua inside).");
+                // notre zip est garde sous un autre nom (un zip de l'utilisateur n'est pas touche)
+                if (ownsZip)
+                {
+                    try
+                    {
+                        string refused = Path.ChangeExtension(zipFile, ".refused.zip");
+
+                        if (File.Exists(refused))
+                            File.Delete(refused);
+
+                        File.Move(zipFile, refused);
+                        keptFile = refused;
+                    }
+                    catch (Exception ex)
+                    {
+                        FormUtils.LogRegister("InstallZipFile : rename failed : " + ex.Message);
+                    }
+                }
+
+                OfferDetailPage(c, "The downloaded file is not a valid DCE campaign package (no DCS_SavedGames_Path\\...\\Init\\camp_init.lua inside).\r\n\r\nThe file was kept here:\r\n" + keptFile);
                 return null;
             }
 
@@ -1396,7 +1491,15 @@ namespace DCE_Manager.Update
 
             DisplayCatalog();
 
-            MessageBox.Show("'" + installedFolder + "' installed.", "Download - " + c.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (_reportShown)
+                return;
+
+            InstalledCampaign done = ScanInstalledCampaigns()
+                .FirstOrDefault(i => string.Equals(i.Folder, installedFolder, StringComparison.OrdinalIgnoreCase));
+
+            string versionText = done != null && done.Version != "" ? "\r\nVersion: " + done.Version : "";
+
+            MessageBox.Show("'" + installedFolder + "' installed." + versionText, "Install report", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
 
@@ -1547,7 +1650,7 @@ namespace DCE_Manager.Update
 
                 try { form.Activate(); } catch { }
 
-                installedFolder = InstallZipFile(item, info, zipFile, _watchStatus, false);
+                installedFolder = await InstallAnyZipAsync(item, info, zipFile, _watchStatus, false);
             }
             catch (Exception ex)
             {
@@ -1674,7 +1777,7 @@ namespace DCE_Manager.Update
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
                         if (!Regex.IsMatch(entry.FullName.Replace('\\', '/'),
-                            @"^DCS_SavedGames_Path/Mods/tech/DCE/Missions/Campaigns/[^/]+/Init/camp_init\.lua$", RegexOptions.IgnoreCase))
+                            @"^(DCS_SavedGames_Path/Mods/tech/DCE/Missions/Campaigns/)?[^/]+/Init/camp_init\.lua$", RegexOptions.IgnoreCase))
                             continue;
 
                         using (StreamReader reader = new StreamReader(entry.Open()))

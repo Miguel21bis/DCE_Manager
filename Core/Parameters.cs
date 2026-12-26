@@ -375,6 +375,7 @@ namespace DCE_Manager.Parameters
 
         public HashSet<string> PlayableAircraft { get; set; }
         public Dictionary<string, string> FolderModName { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, string> EntryPathByType { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> AllPlaneHeli { get; set; }
         public HashSet<string> TabSquad { get; set; } = new HashSet<string>();
 

@@ -217,6 +217,35 @@ namespace DCE_Manager
                 if (wantedSet.Count == 0 || air.Count == 0)
                     return hits;
 
+
+                // 0 : le fichier donne par ScriptsMod (il execute le Lua, c'est plus sur que la recherche en texte)
+                var data = DCE_Manager.Parameters.CampaignLuaData.Current;
+
+                if (data != null)
+                {
+                    foreach (string type in wantedSet.ToList())
+                    {
+                        string path;
+
+                        if (!data.EntryPathByType.TryGetValue(type, out path) || !File.Exists(path))
+                            continue;                       // pas de chemin : recherche en texte, plus bas
+
+                        string full = Path.GetFullPath(path);       // remet des \ partout
+                        InstalledMod owner = air.FirstOrDefault(m => full.StartsWith(Path.GetFullPath(m.Dir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+
+                        if (owner != null)
+                        {
+                            hits.Add(new AircraftHit { Mod = owner, Type = type, Where = Relative(Path.GetFullPath(owner.Dir), full) });
+                            wantedSet.Remove(type);
+                        }
+                        else if (full.IndexOf("\\CoreMods\\", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            wantedSet.Remove(type);         // avion officiel DCS
+                        }
+                    }
+                }
+
+
                 // 1 et 2 : entry.lua et les fichiers qu'il charge
                 foreach (InstalledMod mod in air)
                 {

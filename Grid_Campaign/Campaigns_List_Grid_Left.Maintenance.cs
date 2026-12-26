@@ -617,11 +617,22 @@ namespace DCE_Manager
                 report.Add("⚠ Still missing, cannot be repaired automatically: " + string.Join(", ", stillMissing));
             }
 
-            MessageBox.Show(
-                string.Join("\r\n", report),
-                (stillMissing.Count > 0 ? "Partial " + contextLabel.ToLowerInvariant() + " — " : contextLabel + " complete — ") + name,
-                MessageBoxButtons.OK,
-                stillMissing.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+            if (Main_Form.InstallReport != null)
+            {
+                // pendant une installation : détail dans le log, seuls les problèmes vont dans le rapport final
+                FormUtils.LogRegister(contextLabel + " '" + name + "' : " + string.Join(" | ", report));
+
+                foreach (string line in report.Where(l => l.StartsWith("⚠") || l.Contains("not regenerated") || l.Contains("merge failed")))
+                    Main_Form.Notify(line, contextLabel, MessageBoxIcon.Warning);
+            }
+            else
+            {
+                MessageBox.Show(
+                    string.Join("\r\n", report),
+                    (stillMissing.Count > 0 ? "Partial " + contextLabel.ToLowerInvariant() + " — " : contextLabel + " complete — ") + name,
+                    MessageBoxButtons.OK,
+                    stillMissing.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+            }
         }
 
         private static string DescribeResult(string fileLabel, bool existedBefore, ConfUpdateResult result)

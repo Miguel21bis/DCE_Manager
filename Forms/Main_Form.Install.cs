@@ -388,100 +388,12 @@ namespace DCE_Manager
 
                 if (CampaignImporter.LooksLikeExportedCampaignZip(zipPath))
                 {
-                    string campaignsRootImport = Path.Combine(textBox_SavedGames.Text, @"Mods\tech\DCE\Missions\Campaigns");
-                    string savedGamesRootImport = textBox_SavedGames.Text;
-
-                    // Nom deja pris ? On demande : ecraser (avec sauvegarde), installer a cote (version), ou lettre.
-                    string packageNameImport = CampaignInstallChoice.ReadExportFolderName(zipPath);
-                    CampaignInstallChoice.Decision choiceImport = CampaignInstallChoice.Ask(this, campaignsRootImport, packageNameImport, CampaignInstallChoice.ReadZipVersion(zipPath));
-
-                    if (choiceImport.Cancel)
+                    // null = annulé ou erreur : on garde le zip dans la zone de dépôt
+                    if (await InstallExportedCampaignAsync(zipPath) != null)
                     {
-                        Cursor.Current = Cursors.Default;
-                        return;
+                        _selectedCampaignZipPath = "";
+                        dropZoneControl1.ResetState();
                     }
-
-                    string importedName = null;
-                    Exception extractionError = null;
-                    string backupPathImport = null;
-                    string tempDirImport = null;
-
-                    // Extraction sur un thread du pool + petite form de progression maison.
-                    // Le "await" rend la main à la boucle de messages pendant l'opération :
-                    // c'est ce qui évite le ContextSwitchDeadlock sur les gros packages.
-                    FormUtils.LogRegister("Import | format 'Export campagne' détecté, extraction de " + zipPath);
-
-                    using (var progressForm = new CampaignProgress_Form("Import campaign"))
-                    {
-                        progressForm.Show(this);
-                        this.Enabled = false;   // évite les clics parasites pendant l'extraction
-
-                        var progress = new Progress<Tuple<int, string>>(
-                            p => progressForm.UpdateProgress(new CampaignProgressInfo
-                            {
-                                OverallPercent = p.Item1,
-                                OverallText = "Extracting campaign package...",
-                                DetailPercent = p.Item1,
-                                DetailText = p.Item2
-                            }));
-
-                        IProgress<Tuple<int, string>> reporter = progress;
-
-                        try
-                        {
-                            importedName = await Task.Run(() =>
-                            {
-                                // sauvegarde d'abord (si echec : exception, rien n'est ecrase), puis copie renommee du zip si besoin
-                                if (choiceImport.Overwrite)
-                                    backupPathImport = CampaignInstallChoice.Backup(campaignsRootImport, choiceImport.NewName);
-
-                                string zipToExtract = zipPath;
-
-                                if (choiceImport.NewName != packageNameImport)
-                                    zipToExtract = CampaignInstallChoice.MakeRenamedZip(zipPath, packageNameImport, choiceImport.NewName, out tempDirImport);
-
-                                return CampaignImporter.ExtractExportedCampaignZip(
-                                    zipToExtract, campaignsRootImport, savedGamesRootImport,
-                                    (percent, parentFolder) => reporter.Report(Tuple.Create(percent, parentFolder)));
-                            });
-                        }
-                        catch (Exception ex)
-                        {
-                            extractionError = ex;
-                        }
-                        finally
-                        {
-                            this.Enabled = true;
-                        }
-                    }
-
-                    Cursor.Current = Cursors.Default;
-
-                    CampaignInstallChoice.DeleteTemp(tempDirImport);
-
-                    if (extractionError != null)
-                    {
-                        FormUtils.ErrorGeneral_BoxOrLog(extractionError, "Import campaign package", zipPath, true, true);
-                        return;
-                    }
-
-                    // Installee sous un autre nom : titre de camp_init.lua et texte du .cmp
-                    if (choiceImport.NewName != packageNameImport)
-                        CampaignInstallChoice.RenameInside(campaignsRootImport, packageNameImport, choiceImport.NewName);
-
-                    // Régénère path.bat/.cmp/.png avec les chemins DCS locaux et rafraîchit la
-                    // grid - même mécanique que le bouton 🔧 Repair.
-                    await CampaignGridLeft.RepairCampaignAsync(importedName, "Import");
-
-                    await CampaignLiveryPackages.AfterCampaignImportAsync(this, zipPath, textBox_SavedGames.Text, importedName);
-
-                    if (backupPathImport != null)
-                        MessageBox.Show("The previous campaign was saved here:\r\n" + backupPathImport, "Backup");
-
-                    _selectedCampaignZipPath = "";
-                    dropZoneControl1.ResetState();
-
-                    _ = campaignUpdater.RefreshCampaignUpdates(CampaignDataGridView, ParamConf.PATH_SavedGames_DCS);
 
                     Cursor.Current = Cursors.Default;
                     return;
@@ -690,6 +602,149 @@ namespace DCE_Manager
             // Installation terminée : on vide la zone de dépôt (nom du zip + bordure verte)
             _selectedCampaignZipPath = "";
             dropZoneControl1.ResetState();
+        }
+
+        // Grise tous les boutons d'une fenêtre (même rangés dans un panel)
+        private static void DisableButtons(Control parent)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                if (child is Button)
+                    child.Enabled = false;
+
+                DisableButtons(child);
+            }
+        }
+
+        // Rapport final d'une installation. Tant qu'il n'est pas null, les messages s'y ajoutent au lieu de faire un popup.
+        internal static List<string> InstallReport;
+        private static bool _installReportWarning;
+
+        internal static void Notify(string text, string title, MessageBoxIcon icon)
+        {
+            if (InstallReport == null)
+            {
+                MessageBox.Show(text, title, MessageBoxButtons.OK, icon);
+                return;
+            }
+
+            InstallReport.Add(text);
+
+            if (icon == MessageBoxIcon.Warning)
+                _installReportWarning = true;
+        }
+
+        // Installe un zip au format "Export campagne". Renvoie le nom installé, ou null (annulé ou erreur).
+        // Utilisée par l'onglet Install et par le catalogue (Updater_Catalog).
+        internal async Task<string> InstallExportedCampaignAsync(string zipPath)
+        {
+            string campaignsRootImport = Path.Combine(textBox_SavedGames.Text, @"Mods\tech\DCE\Missions\Campaigns");
+            string savedGamesRootImport = textBox_SavedGames.Text;
+
+            // Nom deja pris ? On demande : ecraser (avec sauvegarde), installer a cote (version), ou lettre.
+            string packageNameImport = CampaignInstallChoice.ReadExportFolderName(zipPath);
+            CampaignInstallChoice.Decision choiceImport = CampaignInstallChoice.Ask(this, campaignsRootImport, packageNameImport, CampaignInstallChoice.ReadZipVersion(zipPath));
+
+            if (choiceImport.Cancel)
+                return null;
+
+            string importedName = null;
+            Exception extractionError = null;
+            string backupPathImport = null;
+
+            // Sauvegarde + extraction sur un thread du pool + petite form de progression maison.
+            // Le "await" rend la main à la boucle de messages pendant l'opération :
+            // c'est ce qui évite le ContextSwitchDeadlock sur les gros packages.
+            FormUtils.LogRegister("Import | format 'Export campagne' détecté, extraction de " + zipPath);
+
+            using (var progressForm = new CampaignProgress_Form("Import campaign"))
+            {
+                DisableButtons(progressForm);   // l'import ne sait pas s'annuler : Cancel grisé
+                progressForm.Show(this);
+                this.Enabled = false;   // évite les clics parasites pendant l'extraction
+
+                // Item1 = pourcentage, Item2 = étape en cours, Item3 = détail
+                var progress = new Progress<Tuple<int, string, string>>(
+                    p => progressForm.UpdateProgress(new CampaignProgressInfo
+                    {
+                        OverallPercent = p.Item1,
+                        OverallText = p.Item2,
+                        DetailPercent = p.Item1,
+                        DetailText = p.Item3
+                    }));
+
+                IProgress<Tuple<int, string, string>> reporter = progress;
+
+                try
+                {
+                    importedName = await Task.Run(() =>
+                    {
+                        // sauvegarde d'abord (si echec : exception, rien n'est ecrase)
+                        if (choiceImport.Overwrite)
+                            backupPathImport = CampaignInstallChoice.Backup(campaignsRootImport, choiceImport.NewName,
+                                (percent, file) => reporter.Report(Tuple.Create(percent, "Saving previous campaign...", file)));
+
+                        // autre nom : renommé directement à l'extraction (plus de copie du zip)
+                        string renameTo = choiceImport.NewName != packageNameImport ? choiceImport.NewName : null;
+
+                        return CampaignImporter.ExtractExportedCampaignZip(
+                            zipPath, campaignsRootImport, savedGamesRootImport,
+                            (percent, parentFolder) => reporter.Report(Tuple.Create(percent, "Extracting campaign package...", parentFolder)),
+                            renameTo);
+                    });
+                }
+                catch (Exception ex)
+                {
+                    extractionError = ex;
+                }
+                finally
+                {
+                    this.Enabled = true;
+                }
+            }
+
+            Cursor.Current = Cursors.Default;
+
+            if (extractionError != null)
+            {
+                FormUtils.ErrorGeneral_BoxOrLog(extractionError, "Import campaign package", zipPath, true, true);
+                return null;
+            }
+
+            // Installee sous un autre nom : titre de camp_init.lua et texte du .cmp
+            if (choiceImport.NewName != packageNameImport)
+                CampaignInstallChoice.RenameInside(campaignsRootImport, packageNameImport, choiceImport.NewName);
+
+            InstallReport = new List<string>();
+            _installReportWarning = false;
+
+            try
+            {
+                string version = CampaignInstallChoice.ReadInstalledVersion(campaignsRootImport, importedName);
+                InstallReport.Add("'" + importedName + "' installed." + (version != "" ? "\r\nVersion: " + version : ""));
+
+                if (backupPathImport != null)
+                    InstallReport.Add("Previous campaign saved here:\r\n" + backupPathImport);
+
+                // Régénère path.bat/.cmp/.png avec les chemins DCS locaux et rafraîchit la
+                // grid - même mécanique que le bouton 🔧 Repair.
+                await CampaignGridLeft.RepairCampaignAsync(importedName, "Import");
+
+                await CampaignLiveryPackages.AfterCampaignImportAsync(this, zipPath, textBox_SavedGames.Text, importedName);
+
+                _ = campaignUpdater.RefreshCampaignUpdates(CampaignDataGridView, ParamConf.PATH_SavedGames_DCS);
+
+                string text = string.Join("\r\n\r\n", InstallReport);
+                FormUtils.LogRegister("Install report | " + text);
+                MessageBox.Show(text, "Install report", MessageBoxButtons.OK,
+                    _installReportWarning ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+            }
+            finally
+            {
+                InstallReport = null;   // sinon le bouton Repair resterait muet
+            }
+
+            return importedName;
         }
 
         // Après une installation de campagne : affiche l'onglet Campaigns, recharge la liste
