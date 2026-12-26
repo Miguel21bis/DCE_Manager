@@ -19,6 +19,104 @@ namespace DCE_Manager.UserControls
             //BackColor = Color.Black;
 
             InitMissionScriptingTooltip();
+
+            InitDiscordBanner();
+        }
+
+        // Bannière Discord sous la rangée des icônes (dessinée en code, clic = ouvre l'invitation)
+        private void InitDiscordBanner()
+        {
+            bool survol = false;
+
+            Label banniere = new Label();
+            banniere.AutoSize = false;
+            banniere.Cursor = Cursors.Hand;
+            banniere.Left = 10;
+            banniere.Top = pic_Accueil_DCS.Bottom + 6;            // juste sous la rangée des icônes
+            banniere.Width = panel_accueil_Icones.Width - 22;
+            banniere.Height = panel_accueil_Icones.Height / 9;    // suit la mise à l'échelle de l'écran
+
+            banniere.MouseEnter += (s, e) => { survol = true; banniere.Invalidate(); };
+            banniere.MouseLeave += (s, e) => { survol = false; banniere.Invalidate(); };
+
+            banniere.Paint += (s, e) =>
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+
+                int w = banniere.Width - 1;
+                int h = banniere.Height - 1;
+                int r = 12;   // arrondi des coins
+
+                Color fondCouleur = survol ? Color.FromArgb(214, 229, 250) : Color.FromArgb(231, 240, 252);
+
+                using (GraphicsPath fond = new GraphicsPath())
+                using (SolidBrush pinceau = new SolidBrush(fondCouleur))
+                using (Pen contour = new Pen(Color.FromArgb(180, 204, 238)))
+                {
+                    fond.AddArc(0, 0, r, r, 180, 90);
+                    fond.AddArc(w - r, 0, r, r, 270, 90);
+                    fond.AddArc(w - r, h - r, r, r, 0, 90);
+                    fond.AddArc(0, h - r, r, r, 90, 90);
+                    fond.CloseFigure();
+                    g.FillPath(pinceau, fond);
+                    g.DrawPath(contour, fond);
+                }
+
+                // petite bulle de discussion avec ses 3 points
+                int d = h - 14;
+                using (SolidBrush bleu = new SolidBrush(Color.FromArgb(110, 140, 210)))
+                {
+                    g.FillEllipse(bleu, 12, 6, d + 5, d);
+                    g.FillPolygon(bleu, new Point[] { new Point(16, d), new Point(13, d + 10), new Point(25, d + 4) });
+                }
+
+                for (int i = 0; i < 3; i++)
+                    g.FillEllipse(Brushes.White, 12 + (d + 5) / 2 - 7 + i * 6, 6 + d / 2 - 1, 3, 3);
+
+                using (Font titre = new Font("Segoe UI", 9.75f, FontStyle.Bold))
+                using (Font sousTitre = new Font("Segoe UI", 8.5f, FontStyle.Italic))
+                using (Font fleche = new Font("Segoe UI", 13f, FontStyle.Bold))
+                using (SolidBrush fonce = new SolidBrush(Color.FromArgb(45, 65, 110)))
+                {
+                    float x = d + 28;
+                    float y = (h - g.MeasureString("A", titre).Height) / 2;
+
+                    g.DrawString("Join the DCE Discord", titre, fonce, x, y);
+                    x += g.MeasureString("Join the DCE Discord", titre).Width + 8;
+
+                    g.DrawString("help, news and bug reports", sousTitre, Brushes.DimGray, x, y + 2);
+                    g.DrawString("›", fleche, fonce, w - 24, (h - g.MeasureString("›", fleche).Height) / 2 - 1);
+                }
+            };
+
+            banniere.Click += (s, e) =>
+            {
+                try
+                {
+                    string lien = "https://discord.gg/cKP82RWKbV";   // par défaut : le navigateur
+
+                    // Si l'application Discord est installée, Windows connaît les liens "discord://"
+                    using (var cle = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"discord\shell\open\command"))
+                    {
+                        string commande = cle?.GetValue("") as string;   // "C:\...\Discord.exe" --url -- "%1"
+                        if (commande != null)
+                        {
+                            string[] morceaux = commande.Split('"');
+                            if (morceaux.Length > 1 && File.Exists(morceaux[1]))   // évite une clé restée après désinstallation
+                                lien = "discord://-/invite/cKP82RWKbV";
+                        }
+                    }
+
+                    Process.Start(new ProcessStartInfo { FileName = lien, UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Unable to open the link : " + ex.Message);
+                }
+            };
+
+            panel_accueil_Icones.Controls.Add(banniere);
         }
 
         // Bulle d'aide sur le label (et la case) MissionScripting

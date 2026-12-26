@@ -1121,8 +1121,8 @@ namespace DCE_Manager
                 int count = await Task.Run(() => LiveryDownloads.FindMissing(root, campaignName).Count);
 
                 if (count > 0)
-                    MessageBox.Show(count + " livery(ies) used by this campaign seem to be missing on this PC.\r\n\r\n"
-                        + "Select the campaign, then open the \"Downloads\" tab.", "Liveries", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Main_Form.Notify(count + " livery(ies) used by this campaign seem to be missing on this PC.\r\n"
+                        + "Select the campaign, then open the \"Downloads\" tab.", "Liveries", MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
@@ -1241,7 +1241,7 @@ namespace DCE_Manager
                 text += "\r\n\r\nSome liveries are not in the package: select the campaign, then open the \"Downloads\" tab.";
 
             FormUtils.LogRegister("CampaignLiveryPackages | " + text);
-            MessageBox.Show(text, "Liveries", MessageBoxButtons.OK, complete ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            Main_Form.Notify(text, "Liveries", complete ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
 
         }
 

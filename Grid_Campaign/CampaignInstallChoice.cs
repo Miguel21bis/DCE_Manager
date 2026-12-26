@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
@@ -9,9 +10,9 @@ using DCE_Manager.Utils;
 
 namespace DCE_Manager
 {
-    // Installation d'une campagne dont le nom existe deja (onglet Install).
-    // Propose : ecraser (avec sauvegarde), ou installer a cote sous le nom "X <version>",
-    // ou, si ce nom existe aussi et que l'utilisateur refuse de l'ecraser, "X <version> a", "b", "c"...
+    // Installation d'une campagne dont le nom existe deja (onglet Install et catalogue).
+    // Une seule fenetre propose : installer a cote ("X <version>", ou avec une lettre "a", "b"...),
+    // ou ecraser (avec sauvegarde) "X <version>" si elle existe, ou "X".
     // Le renommage se fait sur une COPIE temporaire du zip (entrees renommees), donc les fonctions
     // d'extraction existantes ne changent pas et l'ancienne campagne n'est jamais touchee par erreur.
     internal static class CampaignInstallChoice
@@ -44,7 +45,7 @@ namespace DCE_Manager
             return false;
         }
 
-        // Pose les questions. Si le nom est libre : aucune fenetre, on installe tel quel.
+        // Pose la question (une seule fenetre). Si le nom est libre : aucune fenetre, on installe tel quel.
         public static Decision Ask(IWin32Window owner, string campaignsRoot, string name, string packageVersion)
         {
             if (!Exists(campaignsRoot, name))
@@ -55,46 +56,54 @@ namespace DCE_Manager
 
             // sans version dans le paquet : on passe directement aux lettres ("X a", "X b"...)
             string baseName = version == "" ? name : name + " " + version;
+            bool baseExists = version != "" && Exists(campaignsRoot, baseName);
 
-            using (CampaignInstallChoice_Form form = new CampaignInstallChoice_Form(name, installedVersion, version, baseName))
+            // nom de la nouvelle copie : "X V2" s'il est libre, sinon "X V2 a", "X V2 b"... (null = plus de lettre)
+            string copyName = Exists(campaignsRoot, baseName) ? null : baseName;
+
+            for (char letter = 'a'; copyName == null && letter <= 'z'; letter++)
+            {
+                if (!Exists(campaignsRoot, baseName + " " + letter))
+                    copyName = baseName + " " + letter;
+            }
+
+            // les choix, dans l'ordre d'affichage
+            List<Decision> choices = new List<Decision>();
+            List<string> titles = new List<string>();
+            List<string> details = new List<string>();
+
+            if (copyName != null)
+            {
+                choices.Add(new Decision { NewName = copyName, Overwrite = false });
+                titles.Add("Install a new copy, as \"" + copyName + "\"");
+                details.Add("Nothing is overwritten.");
+            }
+
+            if (baseExists)
+            {
+                string v = ReadInstalledVersion(campaignsRoot, baseName);
+
+                choices.Add(new Decision { NewName = baseName, Overwrite = true });
+                titles.Add("Overwrite \"" + baseName + "\"" + (v != "" ? " (version " + v + ")" : ""));
+                details.Add("A backup copy is saved first.");
+            }
+
+            choices.Add(new Decision { NewName = name, Overwrite = true });
+            titles.Add("Overwrite \"" + name + "\"" + (installedVersion != "" ? " (version " + installedVersion + ")" : ""));
+            details.Add("A backup copy is saved first.");
+
+            string info = "The campaign \"" + name + "\" is already installed.";
+
+            if (version != "")
+                info += "\r\nThe package you are installing is version " + version + ".";
+
+            using (CampaignInstallChoice_Form form = new CampaignInstallChoice_Form(info, titles, details))
             {
                 if (form.ShowDialog(owner) != DialogResult.OK)
                     return new Decision { Cancel = true };
 
-                if (!form.AddVersion)
-                    return new Decision { NewName = name, Overwrite = true };
+                return choices[form.SelectedIndex];
             }
-
-            if (version != "")
-            {
-                if (!Exists(campaignsRoot, baseName))
-                    return new Decision { NewName = baseName, Overwrite = false };
-
-                DialogResult answer = MessageBox.Show(
-                    "A campaign called \"" + baseName + "\" is also installed.\r\n\r\n" +
-                    "Do you want to overwrite it?\r\n" +
-                    "(A backup copy is saved first. If you answer No, a letter is added to the name.)",
-                    "Campaign already installed",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question);
-
-                if (answer == DialogResult.Yes)
-                    return new Decision { NewName = baseName, Overwrite = true };
-            }
-
-            // lettre incrementale : "X V2 a", "X V2 b"...
-            for (char letter = 'a'; letter <= 'z'; letter++)
-            {
-                string candidate = baseName + " " + letter;
-
-                if (!Exists(campaignsRoot, candidate))
-                    return new Decision { NewName = candidate, Overwrite = false };
-            }
-
-            MessageBox.Show("No free name was found for this campaign (\"" + baseName + " a\" to \"" + baseName + " z\" are all used).\r\n" +
-                            "Please delete an old copy and try again.", "Campaign already installed");
-
-            return new Decision { Cancel = true };
         }
 
         // Nom utilisable dans un nom de dossier / fichier
@@ -208,39 +217,62 @@ namespace DCE_Manager
 
         // Copie le dossier de la campagne + ses fichiers voisins dans Documents\DCE_Manager\Backups.
         // Leve une exception si ca echoue : l'appelant s'arrete AVANT d'ecraser quoi que ce soit.
-        public static string Backup(string campaignsRoot, string name)
+        // onProgress(pourcentage, fichier en cours) : facultatif.
+        public static string Backup(string campaignsRoot, string name, Action<int, string> onProgress = null)
         {
             string backupRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DCE_Manager", "Backups");
             string dest = Path.Combine(backupRoot, name + " " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss"));
 
             Directory.CreateDirectory(dest);
 
+            // d'abord la liste des fichiers a copier, pour connaitre le total
+            List<string> files = new List<string>();
             string source = Path.Combine(campaignsRoot, name);
 
             if (Directory.Exists(source))
-                CopyFolder(source, Path.Combine(dest, name));
+            {
+                // les dossiers vides (Active, Debug...) sont aussi recrees
+                Directory.CreateDirectory(Path.Combine(dest, name));
+
+                foreach (string dir in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
+                    Directory.CreateDirectory(Path.Combine(dest, dir.Substring(campaignsRoot.Length).TrimStart('\\', '/')));
+
+                files.AddRange(Directory.GetFiles(source, "*", SearchOption.AllDirectories));
+            }
 
             foreach (string suffix in Suffixes)
             {
                 string file = Path.Combine(campaignsRoot, name + suffix);
 
                 if (File.Exists(file))
-                    File.Copy(file, Path.Combine(dest, name + suffix), true);
+                    files.Add(file);
+            }
+
+            // pourcentage sur la taille (les .miz sont bien plus lourds que les .lua)
+            long total = 0;
+
+            foreach (string file in files)
+                total += new FileInfo(file).Length;
+
+            long done = 0;
+            int lastPercent = -1;
+
+            foreach (string file in files)
+            {
+                File.Copy(file, Path.Combine(dest, file.Substring(campaignsRoot.Length).TrimStart('\\', '/')), true);
+                done += new FileInfo(file).Length;
+
+                int percent = total > 0 ? (int)(done * 100 / total) : 100;
+
+                if (onProgress != null && percent != lastPercent)
+                {
+                    lastPercent = percent;
+                    onProgress(percent, Path.GetFileName(file));
+                }
             }
 
             FormUtils.LogRegister("CampaignInstallChoice | backup of '" + name + "' saved in " + dest);
             return dest;
-        }
-
-        private static void CopyFolder(string source, string target)
-        {
-            Directory.CreateDirectory(target);
-
-            foreach (string dir in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
-                Directory.CreateDirectory(Path.Combine(target, dir.Substring(source.Length).TrimStart('\\', '/')));
-
-            foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
-                File.Copy(file, Path.Combine(target, file.Substring(source.Length).TrimStart('\\', '/')), true);
         }
 
         // ---------- renommage ----------
@@ -347,19 +379,18 @@ namespace DCE_Manager
         }
     }
 
-    // Petite fenetre : deux choix, OK / Cancel.
+    // Petite fenetre : un choix par bouton radio (le premier est coche), OK / Cancel.
     internal class CampaignInstallChoice_Form : Form
     {
-        private readonly RadioButton _rbVersion = new RadioButton();
-        private readonly RadioButton _rbOverwrite = new RadioButton();
+        private readonly List<RadioButton> _radios = new List<RadioButton>();
 
-        // vrai = installer a cote de l'ancienne ; faux = ecraser
-        public bool AddVersion
+        // numero du choix coche
+        public int SelectedIndex
         {
-            get { return _rbVersion.Checked; }
+            get { return _radios.FindIndex(r => r.Checked); }
         }
 
-        public CampaignInstallChoice_Form(string name, string installedVersion, string packageVersion, string baseName)
+        public CampaignInstallChoice_Form(string info, List<string> titles, List<string> details)
         {
             Text = "Campaign already installed";
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -367,52 +398,27 @@ namespace DCE_Manager
             MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(480, 250);
 
-            string info = "The campaign \"" + name + "\" is already installed" +
-                          (installedVersion != "" ? " (version " + installedVersion + ")" : "") + ".";
+            Controls.Add(new Label { Text = info, Left = 16, Top = 14, Width = 448, Height = 44 });
 
-            if (packageVersion != "")
-                info += "\r\nThe package you are installing is version " + packageVersion + ".";
+            int top = 66;
 
-            Label lblInfo = new Label { Text = info, Left = 16, Top = 14, Width = 448, Height = 44 };
-
-            _rbVersion.Text = packageVersion != ""
-                ? "Install it next to the old one, as \"" + baseName + "\""
-                : "Install it next to the old one, with a letter added to the name";
-            _rbVersion.Left = 16;
-            _rbVersion.Top = 66;
-            _rbVersion.Width = 448;
-            _rbVersion.Height = 22;
-            _rbVersion.Checked = true;
-
-            Label lblVersion = new Label
+            for (int i = 0; i < titles.Count; i++)
             {
-                Text = "The folder, the files and the title inside the campaign are renamed. " +
-                       "If this name is already used, you are asked what to do.",
-                Left = 36, Top = 90, Width = 428, Height = 34, ForeColor = Color.DimGray
-            };
+                RadioButton radio = new RadioButton { Text = titles[i], Left = 16, Top = top, Width = 448, Height = 22, Checked = i == 0 };
+                _radios.Add(radio);
 
-            _rbOverwrite.Text = "Overwrite the installed campaign";
-            _rbOverwrite.Left = 16;
-            _rbOverwrite.Top = 134;
-            _rbOverwrite.Width = 448;
-            _rbOverwrite.Height = 22;
+                Controls.Add(radio);
+                Controls.Add(new Label { Text = details[i], Left = 36, Top = top + 24, Width = 428, Height = 20, ForeColor = Color.DimGray });
 
-            Label lblOverwrite = new Label
-            {
-                Text = "A backup copy of the installed campaign is saved first.",
-                Left = 36, Top = 158, Width = 428, Height = 20, ForeColor = Color.DimGray
-            };
+                top += 54;
+            }
 
-            Button ok = new Button { Text = "OK", Left = 288, Top = 205, Width = 84, Height = 28, DialogResult = DialogResult.OK };
-            Button cancel = new Button { Text = "Cancel", Left = 380, Top = 205, Width = 84, Height = 28, DialogResult = DialogResult.Cancel };
+            ClientSize = new Size(480, top + 55);
 
-            Controls.Add(lblInfo);
-            Controls.Add(_rbVersion);
-            Controls.Add(lblVersion);
-            Controls.Add(_rbOverwrite);
-            Controls.Add(lblOverwrite);
+            Button ok = new Button { Text = "OK", Left = 288, Top = top + 10, Width = 84, Height = 28, DialogResult = DialogResult.OK };
+            Button cancel = new Button { Text = "Cancel", Left = 380, Top = top + 10, Width = 84, Height = 28, DialogResult = DialogResult.Cancel };
+
             Controls.Add(ok);
             Controls.Add(cancel);
 
