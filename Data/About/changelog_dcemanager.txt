@@ -1,6 +1,8 @@
 
-V16.50.129
+V16.50.130
+FIX: template need Mods, but it's wrong
 
+V16.50.129
 FIX: Catalog: campaigns made with "Export campaign" can now be downloaded
 FIX: Mods: some installed mods were not detected
 

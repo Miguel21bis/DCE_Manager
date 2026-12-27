@@ -766,28 +766,21 @@ namespace DCE_Manager
         }
 
         // Les noms du bloc ["requiredModules"] = { ... }. Le bloc ne contient que des textes : il se termine au premier "}".
+        // La cle doit etre suivie de "= {" : sinon le commentaire -- end of ["requiredModules"] etait pris pour un bloc,
+        // et les noms des groupes et des unites (table suivante) devenaient des mods.
         internal static List<string> ModulesInText(string text)
         {
             var result = new List<string>();
-            int at = text.IndexOf(KeyText, StringComparison.Ordinal);
 
-            while (at >= 0)
+            foreach (Match block in Regex.Matches(text, Regex.Escape(KeyText) + "\\s*=\\s*\\{([^}]*)\\}"))
             {
-                int open = text.IndexOf('{', at);
-                int close = open < 0 ? -1 : text.IndexOf('}', open);
-
-                if (close < 0)
-                    break;
-
-                foreach (Match m in StringValue.Matches(text.Substring(open, close - open)))
+                foreach (Match m in StringValue.Matches(block.Groups[1].Value))
                 {
                     string name = m.Groups[1].Value.Replace("\\\"", "\"").Replace("\\\\", "\\").Trim();
 
                     if (name != "" && !result.Contains(name, StringComparer.OrdinalIgnoreCase))
                         result.Add(name);
                 }
-
-                at = text.IndexOf(KeyText, close, StringComparison.Ordinal);
             }
 
             return result;
