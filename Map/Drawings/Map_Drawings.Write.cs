@@ -66,7 +66,7 @@ namespace DCE_Manager
         public static List<Map_Drawing> Load(string campaign, bool withoutPalette)
         {
             List<Map_Drawing> list = Load(campaign);
-            if (withoutPalette) list.RemoveAll(d => d.Name != null && d.Name.StartsWith(DrawPrefixCampaign, StringComparison.Ordinal));
+            if (withoutPalette) list.RemoveAll(d => d.Name != null && (d.Name.StartsWith(DrawPrefixCampaign, StringComparison.Ordinal) || d.Name.StartsWith(DrawPrefixZone, StringComparison.Ordinal)));
             return list;
         }
 
@@ -116,7 +116,7 @@ namespace DCE_Manager
         {
             string name = Str(d, "name");
             if (layerKey == "5" || name == "" || !IsVisible(d)) return null;
-            if (name.StartsWith(DrawPrefixMission, StringComparison.Ordinal) || name.StartsWith(DrawPrefixCampaign, StringComparison.Ordinal)) return null;
+            if (name.StartsWith(DrawPrefixMission, StringComparison.Ordinal) || name.StartsWith(DrawPrefixCampaign, StringComparison.Ordinal) || name.StartsWith(DrawPrefixZone, StringComparison.Ordinal)) return null;
             Map_DrawItem it = ItemFromObject(d, layerKey);
             if (it == null) return null;
             it.NativeId = layerKey + ":" + objKey;

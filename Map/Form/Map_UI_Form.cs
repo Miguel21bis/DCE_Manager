@@ -222,6 +222,7 @@ namespace DCE_Manager
 
             BuildUi();
             BuildDrawPanel();                       // outils de dessin (voir Map_UI_Form.Draw.cs)
+            if (!_missionMode && ParamConf.UserLevel == UserLevel.CampaignMaker) BuildZonePanel();    // encart "Zones"
             Map_MagVar.Setup(_view, _campaign);
 
             _loading = true;
@@ -927,6 +928,7 @@ namespace DCE_Manager
             if (ParkAnyDirty) parts.Add("Park spots");
             bool drawPending = !_missionMode && _drawDirty && DrawCanSave;      // formes de la carte Map pas encore écrites dans base_mission.miz
             if (drawPending) parts.Add("Drawings");
+            if (_zonesDirty) parts.Add("Zones");
             if (parts.Count > 0)
                 flag = "   *unsaved (" + string.Join(" + ", parts.ToArray()) + ")";
 
@@ -936,7 +938,7 @@ namespace DCE_Manager
 
             Text = "DCE_Manager - Validated by GC-22   -   " + (_missionMode ? "MAP Mission Briefing - " : "MAP Campaign - ") + _campaign + file + (_readOnly ? "   (read only)" : "") + flag;
             _btnSave.Text = "Save";
-            _btnSave.Enabled = !_readOnly || (!_missionMode && (Map_RunwayData.HasPending || ParkAnyDirty || drawPending));
+            _btnSave.Enabled = (!_readOnly && (_dirtyInit || _dirtyActive)) || (!_missionMode && (Map_RunwayData.HasPending || ParkAnyDirty || drawPending || _zonesDirty));
         }
 
         private void UpdateButtons()

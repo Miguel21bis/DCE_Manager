@@ -273,70 +273,74 @@
     <Compile Include="Liveries\ucLiveries.cs">
       <SubType>UserControl</SubType>
     </Compile>
+    <Compile Include="Map\Drawings\Map_Drawings_Zones.cs" />
+    <Compile Include="Map\Form\Map_Form.Zones.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Map\Map_AaaZones.cs" />
     <Compile Include="Map\Map_CoordParser.cs" />
-    <Compile Include="Map\Map_Data.cs" />
-    <Compile Include="Map\Map_Datacard.cs" />
-    <Compile Include="Map\Map_Datacard.Nav.cs" />
-    <Compile Include="Map\Map_Datacard.Tools.cs" />
+    <Compile Include="Map\Data\Map_Data.cs" />
+    <Compile Include="Map\Datacard\Map_Datacard.cs" />
+    <Compile Include="Map\Datacard\Map_Datacard.Nav.cs" />
+    <Compile Include="Map\Datacard\Map_Datacard.Tools.cs" />
     <Compile Include="Map\Map_Detail.cs" />
-    <Compile Include="Map\Map_Drawings.Briefing.cs" />
-    <Compile Include="Map\Map_Drawings.cs" />
-    <Compile Include="Map\Map_Drawings.Ground.cs" />
-    <Compile Include="Map\Map_Drawings.Lua.cs" />
-    <Compile Include="Map\Map_Drawings.Mission.cs" />
-    <Compile Include="Map\Map_Drawings.Save.cs" />
-    <Compile Include="Map\Map_Drawings.Write.cs" />
+    <Compile Include="Map\Drawings\Map_Drawings.Briefing.cs" />
+    <Compile Include="Map\Drawings\Map_Drawings.cs" />
+    <Compile Include="Map\Drawings\Map_Drawings.Ground.cs" />
+    <Compile Include="Map\Drawings\Map_Drawings.Lua.cs" />
+    <Compile Include="Map\Drawings\Map_Drawings.Mission.cs" />
+    <Compile Include="Map\Drawings\Map_Drawings.Save.cs" />
+    <Compile Include="Map\Drawings\Map_Drawings.Write.cs" />
     <Compile Include="Map\Map_DrawItem.cs" />
-    <Compile Include="Map\Map_Events_Form.Aaa.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Aaa.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.cs">
+    <Compile Include="Map\Events\Map_Events_Form.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Draw.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Draw.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Filters.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Filters.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Focus.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Focus.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Icons.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Icons.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Load.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Load.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Log.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Log.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Shapes.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Shapes.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Stats.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Stats.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Targets.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Targets.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Text.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Text.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Times.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Times.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.TopBar.cs">
+    <Compile Include="Map\Events\Map_Events_Form.TopBar.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Tracks.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Tracks.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Form.Ui.cs">
+    <Compile Include="Map\Events\Map_Events_Form.Ui.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_Events_Types.cs" />
+    <Compile Include="Map\Events\Map_Events_Types.cs" />
     <Compile Include="Map\Map_FlightEdit.cs" />
     <Compile Include="Map\Map_FlightLabel.cs" />
     <Compile Include="Map\Map_Grids.cs" />
@@ -353,97 +357,97 @@
       <SubType>Component</SubType>
     </Compile>
     <Compile Include="Map\Map_UI_Flights.cs" />
-    <Compile Include="Map\Map_UI_Form.Background.cs">
+    <Compile Include="Map\Form\Map_UI_Form.Background.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.Bases.cs">
+    <Compile Include="Map\Form\Map_UI_Form.Bases.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.cs">
+    <Compile Include="Map\Form\Map_UI_Form.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.Draw.cs">
+    <Compile Include="Map\Form\Map_UI_Form.Draw.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.FlightInfo.cs">
+    <Compile Include="Map\Form\Map_UI_Form.FlightInfo.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.Flights.cs">
+    <Compile Include="Map\Form\Map_UI_Form.Flights.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.Group.cs">
+    <Compile Include="Map\Form\Map_UI_Form.Group.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.Overlays.cs">
+    <Compile Include="Map\Form\Map_UI_Form.Overlays.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.ParksRunways.cs">
+    <Compile Include="Map\Form\Map_UI_Form.ParksRunways.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.Radio.cs">
+    <Compile Include="Map\Form\Map_UI_Form.Radio.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.Save.cs">
+    <Compile Include="Map\Form\Map_UI_Form.Save.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_Form.Units.cs">
+    <Compile Include="Map\Form\Map_UI_Form.Units.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Map\Map_UI_Sky.cs" />
-    <Compile Include="Map\Map_UI_View.Background.cs">
+    <Compile Include="Map\View\Map_UI_View.Background.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Bases.cs">
+    <Compile Include="Map\View\Map_UI_View.Bases.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Clip.cs">
+    <Compile Include="Map\View\Map_UI_View.Clip.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.cs" />
-    <Compile Include="Map\Map_UI_View.Grid.cs">
+    <Compile Include="Map\View\Map_UI_View.cs" />
+    <Compile Include="Map\View\Map_UI_View.Grid.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Ground.cs">
+    <Compile Include="Map\View\Map_UI_View.Ground.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Group.cs">
+    <Compile Include="Map\View\Map_UI_View.Group.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Hit.cs">
+    <Compile Include="Map\View\Map_UI_View.Hit.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Mouse.cs">
+    <Compile Include="Map\View\Map_UI_View.Mouse.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.MouseMove.cs">
+    <Compile Include="Map\View\Map_UI_View.MouseMove.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.MouseUp.cs">
+    <Compile Include="Map\View\Map_UI_View.MouseUp.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Paint.cs">
+    <Compile Include="Map\View\Map_UI_View.Paint.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Parks.cs">
+    <Compile Include="Map\View\Map_UI_View.Parks.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Plans.cs">
+    <Compile Include="Map\View\Map_UI_View.Plans.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Runways.cs">
+    <Compile Include="Map\View\Map_UI_View.Runways.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Spread.cs">
+    <Compile Include="Map\View\Map_UI_View.Spread.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_UI_View.Zoom.cs">
+    <Compile Include="Map\View\Map_UI_View.Zoom.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Map\Map_Web.cs" />
-    <Compile Include="Map\Map_Web.Projection.cs" />
-    <Compile Include="Map\Map_Web.Runways.cs" />
-    <Compile Include="Map\Map_Web.Tiles.cs" />
-    <Compile Include="Map\Map_Web_Types.cs" />
+    <Compile Include="Map\Web\Map_Web.cs" />
+    <Compile Include="Map\Web\Map_Web.Projection.cs" />
+    <Compile Include="Map\Web\Map_Web.Runways.cs" />
+    <Compile Include="Map\Web\Map_Web.Tiles.cs" />
+    <Compile Include="Map\Web\Map_Web_Types.cs" />
     <Compile Include="Parser\Parser_BugList.cs" />
     <Compile Include="Core\UserLevel.cs" />
     <Compile Include="Grid_Campaign\CampaignRepair.cs" />
@@ -757,7 +761,10 @@
   <ItemGroup>
     <WCFMetadata Include="Connected Services\" />
   </ItemGroup>
-  <ItemGroup />
+  <ItemGroup>
+    <Folder Include="Map\Panels\" />
+    <Folder Include="Map\Tools\" />
+  </ItemGroup>
   <ItemGroup />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <Import Project="..\packages\KeraLua.1.4.3\build\net46\KeraLua.targets" Condition="Exists('..\packages\KeraLua.1.4.3\build\net46\KeraLua.targets')" />
