@@ -274,7 +274,13 @@
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="Map\Drawings\Map_Drawings_Zones.cs" />
-    <Compile Include="Map\Form\Map_Form.Zones.cs">
+    <Compile Include="Map\Form\Map_UI_Form.Zones.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Form\Map_UI_Form.Zones.Edit.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Map\Form\Map_UI_Form.Zones.Panel.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Map\Map_AaaZones.cs" />
@@ -438,6 +444,9 @@
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="Map\View\Map_UI_View.Spread.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Map\View\Map_UI_View.Zones.cs">
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="Map\View\Map_UI_View.Zoom.cs">

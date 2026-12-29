@@ -52,7 +52,8 @@ namespace DCE_Manager
 
             try
             {
-                _edit.modifiedCampaign(file, backup, init ? "Init" : "Active");
+                _edit.modifiedCampaign(file, backup, init ? "Init" : "Active", false);
+                FormUtils.Toast(this, "Changes saved.");
 
                 if (init) _dirtyInit = false;
                 else _dirtyActive = false;

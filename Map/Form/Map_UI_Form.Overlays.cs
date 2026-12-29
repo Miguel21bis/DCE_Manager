@@ -182,6 +182,7 @@ namespace DCE_Manager
         private void LoadAaa(string file)
         {
             List<AaaZone> zones = Map_Drawings.ReadAaaZones(file);
+            zones.RemoveAll(q => AaaReplaced(q.Name));
             _view.SetAaaZones(zones);
             _chkAaa.Enabled = zones.Count > 0;
             _view.SetDrawingsVisible("aaa", zones.Count > 0 && _chkAaa.Checked);

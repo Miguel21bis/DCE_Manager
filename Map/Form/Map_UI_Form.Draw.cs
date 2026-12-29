@@ -243,6 +243,7 @@ namespace DCE_Manager
         // Hors CampaignMaker, seules les formes du camp du joueur et les formes communes sont montrées (comme pour les éléments au sol)
         private bool DrawShown(Map_DrawItem it)
         {
+            if (!ViewAllows(it)) return false;      // ligne à ajouter
             return !_missionMode || ParamConf.UserLevel == UserLevel.CampaignMaker || it.Camp == "common" || it.Camp == DrawPlayerCamp();
         }
 

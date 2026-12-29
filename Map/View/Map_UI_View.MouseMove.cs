@@ -149,7 +149,6 @@ namespace DCE_Manager
 
             if (_drawTool != "")
             {
-                Cursor = Cursors.Cross;
                 double dwx, dwy;
                 ToWorld(e.X, e.Y, out dwx, out dwy);
                 DrawMoved?.Invoke(dwx, dwy);

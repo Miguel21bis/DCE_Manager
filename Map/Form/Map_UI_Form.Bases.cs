@@ -140,6 +140,8 @@ namespace DCE_Manager
 
             if (_missionMode)
                 _readOnly = true;       // pour l'instant la carte de mission ne modifie rien
+
+            LoadPlayerZones();      // joueur : zones de son camp, en lecture seule (Map_Form.Zones.cs)
         }
 
         // Le parseur d'oob_air remplit des listes globales (List_oob_air_Manager) que les onglets OOB utilisent.

@@ -24,6 +24,10 @@ namespace DCE_Manager.Update
         private readonly GithubHelper github;
         //private const string Repository = "DCE";
 
+        // Éléments Git : jamais copiés, remplacés ni supprimés par la mise à jour
+        private static readonly string[] GitNames =
+            { ".git", ".github", ".gitignore", ".gitattributes", ".gitmodules" };
+
         public Updater_ScriptsMod(Main_Form form)
         {
             this.form = form;
@@ -230,10 +234,9 @@ namespace DCE_Manager.Update
 
                 MessageBox.Show(
                     "Access denied while installing ScriptsMod.\r\n\r\n" +
-                    "This is usually caused by an antivirus temporarily locking the files, " +
-                    "or a cloud sync tool (OneDrive) accessing the Saved Games folder.\r\n\r\n" +
-                    "Please add an exception for your DCS Saved Games folder in your antivirus, " +
-                    "or pause OneDrive sync, then try again.\r\n\r\n" +
+                    "A file may be read-only, or locked by an editor, an antivirus " +
+                    "or a cloud sync tool (OneDrive).\r\n\r\n" +
+                    "Folder: " + scriptsModFolder + "\r\n\r\n" +
                     "Technical detail: " + ex.Message,
                     "ScriptsMod Update - Access Denied",
                     MessageBoxButtons.OK,
@@ -285,7 +288,7 @@ namespace DCE_Manager.Update
 
             if (Directory.Exists(newFolder))
             {
-                Directory.Delete(newFolder, true);
+                DeleteFolder(newFolder);
             }
 
             ZipFile.ExtractToDirectory(zipFile, newFolder);
@@ -313,7 +316,7 @@ namespace DCE_Manager.Update
 
             if (!File.Exists(changelog))
             {
-                Directory.Delete(newFolder, true);
+                DeleteFolder(newFolder);
 
                 throw new Exception("Invalid ScriptsMod package.");
             }
@@ -324,6 +327,7 @@ namespace DCE_Manager.Update
         // Bascule le dossier ScriptsMod vers la nouvelle version.
         // Pourquoi : un renommage de dossier est quasi-instantané et beaucoup moins
         // sensible aux verrous antivirus/OneDrive qu'une copie fichier par fichier.
+        // Exception : avec un dépôt Git, on copie par-dessus (voir UpdateKeepingGit).
         public async Task ReplaceScriptsMod(string newFolder)
         {
             form.ScriptsModStatusLabel.Text = "Installing...";
@@ -335,10 +339,28 @@ namespace DCE_Manager.Update
 
             string backupFolder = destinationFolder + ".old";
 
-            // Nettoyage d'un éventuel ".old" orphelin laissé par une tentative précédente échouée
+            // Une tentative précédente a pu laisser le Git dans le ".old" : on le remet à sa place
+            if (Directory.Exists(destinationFolder) && !HasGit(destinationFolder) && HasGit(backupFolder))
+            {
+                RestoreGit(backupFolder, destinationFolder);
+            }
+
+            // Nettoyage d'un éventuel ".old" orphelin. Jamais s'il y a un Git, ici ou dedans.
+            if (Directory.Exists(backupFolder) && !HasGit(destinationFolder) && !HasGit(backupFolder))
+            {
+                DeleteFolder(backupFolder);
+            }
+
+            // ".old" conservé : la nouvelle sauvegarde prend un nom daté
             if (Directory.Exists(backupFolder))
             {
-                Directory.Delete(backupFolder, true);
+                backupFolder += "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            }
+
+            if (HasGit(destinationFolder))
+            {
+                UpdateKeepingGit(newFolder, destinationFolder, backupFolder);
+                return;
             }
 
             // Étape 1 : ancien dossier -> .old (bascule rapide, avec tentatives en cas de verrou transitoire)
@@ -351,7 +373,7 @@ namespace DCE_Manager.Update
                 {
                     // Rien n'a encore été touché côté destination : on nettoie juste le nouveau dossier extrait
                     if (Directory.Exists(newFolder))
-                        Directory.Delete(newFolder, true);
+                        DeleteFolder(newFolder);
 
                     throw new IOException(
                         "ScriptsMod is currently in use (or blocked by antivirus/cloud sync).",
@@ -386,9 +408,15 @@ namespace DCE_Manager.Update
 
             if (version == ParamGithub.LastVersion)
             {
-                if (Directory.Exists(backupFolder))
+                // La nouvelle version est installée : un ".old" impossible à supprimer n'est pas un échec
+                try
                 {
-                    Directory.Delete(backupFolder, true);
+                    if (Directory.Exists(backupFolder))
+                        DeleteFolder(backupFolder);
+                }
+                catch (Exception ex)
+                {
+                    FormUtils.LogRegister("ReplaceScriptsMod | .old non supprimé : " + ex.Message);
                 }
 
                 form.ScriptsModStatusLabel.Text = "Updated successfully";
@@ -399,7 +427,7 @@ namespace DCE_Manager.Update
             {
                 if (Directory.Exists(destinationFolder))
                 {
-                    Directory.Delete(destinationFolder, true);
+                    DeleteFolder(destinationFolder);
                 }
 
                 if (Directory.Exists(backupFolder))
@@ -411,6 +439,136 @@ namespace DCE_Manager.Update
 
                 MessageBox.Show("Previous version restored.");
             }
+        }
+
+        // Met à jour un ScriptsMod qui est un dépôt Git : sauvegarde complète (hors Git),
+        // puis copie des nouveaux fichiers par-dessus. Le dossier .git n'est jamais touché.
+        private void UpdateKeepingGit(string newFolder, string destinationFolder, string backupFolder)
+        {
+            form.ScriptsModStatusLabel.Text = "Backup...";
+
+            // Si la sauvegarde échoue, on s'arrête ici : rien n'a été modifié
+            CopyFolder(destinationFolder, backupFolder);
+
+            form.ScriptsModStatusLabel.Text = "Installing...";
+
+            try
+            {
+                // UTIL_Changelog.lua en dernier : la version n'avance que si tout est passé
+                CopyFolder(newFolder, destinationFolder, "UTIL_Changelog.lua");
+
+                if (GetLocalScriptsModVersion() != ParamGithub.LastVersion)
+                    throw new IOException("Unexpected version after copy.");
+            }
+            catch (Exception ex)
+            {
+                CopyFolder(backupFolder, destinationFolder, null, true);
+
+                throw new IOException(
+                    ex.Message + "\r\n\r\nBackup of your files: " + backupFolder, ex);
+            }
+
+            try
+            {
+                DeleteFolder(newFolder);
+            }
+            catch (Exception ex)
+            {
+                FormUtils.LogRegister("UpdateKeepingGit | .new non supprimé : " + ex.Message);
+            }
+
+            FormUtils.LogRegister("UpdateKeepingGit | sauvegarde : " + backupFolder);
+        }
+
+        // Copie un dossier par-dessus un autre, sans les éléments Git.
+        // lastFile : fichier de la racine à copier en dernier.
+        // ignoreErrors : pour la restauration, un fichier bloqué ne doit pas arrêter les autres.
+        private void CopyFolder(string source, string destination,
+            string lastFile = null, bool ignoreErrors = false)
+        {
+            Directory.CreateDirectory(destination);
+
+            foreach (string file in Directory.GetFiles(source))
+            {
+                string name = Path.GetFileName(file);
+
+                if (IsGit(name) || string.Equals(name, lastFile, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                CopyOneFile(file, Path.Combine(destination, name), ignoreErrors);
+            }
+
+            foreach (string dir in Directory.GetDirectories(source))
+            {
+                string name = Path.GetFileName(dir);
+
+                if (IsGit(name))
+                    continue;
+
+                CopyFolder(dir, Path.Combine(destination, name), null, ignoreErrors);
+            }
+
+            if (lastFile != null)
+                CopyOneFile(Path.Combine(source, lastFile), Path.Combine(destination, lastFile), ignoreErrors);
+        }
+
+        // Copie un fichier, même si la cible est en lecture seule ou masquée.
+        private void CopyOneFile(string source, string destination, bool ignoreErrors)
+        {
+            try
+            {
+                if (File.Exists(destination))
+                    File.SetAttributes(destination, FileAttributes.Normal);
+
+                File.Copy(source, destination, true);
+            }
+            catch (Exception ex)
+            {
+                if (!ignoreErrors)
+                    throw;
+
+                FormUtils.LogRegister("CopyOneFile | " + destination + " : " + ex.Message);
+            }
+        }
+
+        private bool IsGit(string name)
+        {
+            return GitNames.Contains(name, StringComparer.OrdinalIgnoreCase);
+        }
+
+        // ".git" est un dossier, ou un simple fichier dans certains cas (worktree, sous-module)
+        private bool HasGit(string folder)
+        {
+            string git = Path.Combine(folder, ".git");
+
+            return Directory.Exists(git) || File.Exists(git);
+        }
+
+        // Ramène les éléments Git d'une sauvegarde vers le dossier ScriptsMod.
+        private void RestoreGit(string source, string destination)
+        {
+            foreach (string name in GitNames)
+            {
+                string from = Path.Combine(source, name);
+                string to = Path.Combine(destination, name);
+
+                if (Directory.Exists(from) && !Directory.Exists(to))
+                    Directory.Move(from, to);
+                else if (File.Exists(from) && !File.Exists(to))
+                    File.Move(from, to);
+            }
+        }
+
+        // Supprime un dossier, y compris ses fichiers en lecture seule
+        // (Directory.Delete seul répond "accès refusé" sur ceux-ci).
+        private void DeleteFolder(string folder)
+        {
+            foreach (string file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
+            Directory.Delete(folder, true);
         }
 
         // Tente un Directory.Move plusieurs fois avant d'abandonner.
@@ -442,35 +600,6 @@ namespace DCE_Manager.Update
 
             return lastError;
         }
-
-        //// Copie récursivement un dossier.
-        //// Pourquoi : installer le nouveau ScriptsMod.
-        //public void CopyDirectory(
-        //    string source,if (string.IsNullOrWhiteSpace(localVersion))
-        //    string destination)
-        //{
-        //    Directory.CreateDirectory(
-        //        destination);
-
-        //    foreach (string file in Directory.GetFiles(source))
-        //    {
-        //        File.Copy(
-        //            file,
-        //            Path.Combine(
-        //                destination,
-        //                Path.GetFileName(file)),
-        //            true);
-        //    }
-
-        //    foreach (string dir in Directory.GetDirectories(source))
-        //    {
-        //        CopyDirectory(
-        //            dir,
-        //            Path.Combine(
-        //                destination,
-        //                Path.GetFileName(dir)));
-        //    }
-        //}
 
         // Vérifie si le dossier ScriptsMod peut être modifié.
         // Pourquoi : éviter de lancer une installation qui échouera immédiatement.

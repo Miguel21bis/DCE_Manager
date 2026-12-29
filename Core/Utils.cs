@@ -1464,6 +1464,74 @@ namespace DCE_Manager.Utils
             button.Region = new Region(path);
         }
 
+        // Petit message de réussite (coche verte) qui s'efface tout seul. Un clic le ferme.
+        // Seulement quand tout s'est bien passé : les erreurs et les questions restent des MessageBox.
+        private static Form _toast;
+
+        public static void Toast(Form parent, string title)
+        {
+            if (parent == null || parent.IsDisposed) return;
+            if (_toast != null && !_toast.IsDisposed) _toast.Close();     // jamais deux l'un sur l'autre
+
+            Form f = new Form
+            {
+                FormBorderStyle = FormBorderStyle.None,
+                StartPosition = FormStartPosition.Manual,
+                ShowInTaskbar = false,
+                BackColor = Color.FromArgb(232, 245, 233),
+                ClientSize = new Size(330, 64)
+            };
+            _toast = f;
+
+            Label dot = new Label
+            {
+                Text = "✓",
+                Font = new Font("Segoe UI Symbol", 14f, FontStyle.Bold),
+                ForeColor = Color.White,
+                BackColor = Color.FromArgb(46, 160, 67),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Size = new Size(36, 36),
+                Location = new Point(16, 14)
+            };
+            using (GraphicsPath circle = new GraphicsPath())
+            {
+                circle.AddEllipse(0, 0, 36, 36);
+                dot.Region = new Region(circle);
+            }
+            Label text = new Label
+            {
+                Text = title,
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(40, 40, 40),
+                BackColor = Color.Transparent,
+                AutoSize = true,
+                Location = new Point(64, 22)
+            };
+            f.Controls.Add(dot);
+            f.Controls.Add(text);
+            f.Click += (s, e) => f.Close();
+            dot.Click += (s, e) => f.Close();
+            text.Click += (s, e) => f.Close();
+
+            // visible 1,6 s puis fondu
+            int elapsed = 0;
+            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer { Interval = 30 };
+            t.Tick += (s, e) =>
+            {
+                elapsed += 30;
+                if (elapsed <= 1600) return;
+                f.Opacity -= 0.08;
+                if (f.Opacity <= 0.05) f.Close();
+            };
+            f.FormClosed += (s, e) => { t.Stop(); t.Dispose(); f.Dispose(); };
+
+            f.Location = new Point(parent.Left + (parent.Width - f.Width) / 2, parent.Top + (parent.Height - f.Height) / 2);
+            f.Opacity = 0; f.Show(parent); f.Refresh(); f.Opacity = 0.99;
+            t.Start();
+        }
+
+
+
     }
 }
 

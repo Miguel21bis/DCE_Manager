@@ -21,11 +21,13 @@ namespace DCE_Manager
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (DrawFlash(g)) return;       // repère animé sur la zone choisie dans la liste
 
             // Déplacement de waypoint en cours : image mémorisée + vol déplacé seulement
             if (_dragCache != null && _dragCache.Width == Width && _dragCache.Height == Height)
             {
                 g.DrawImageUnscaled(_dragCache, 0, 0);
+                DrawLive(g);
                 List<Map_Drawing> list;
                 if (_shownGroups.Contains("plans") && _drawingGroups.TryGetValue("plans", out list))
                     DrawGroup(g, list.Where(x => x.Name == _dragFlight || InGroupDrag(x.Name)).ToList());      // vol tiré, ou vols du déplacement groupé (Map_UI_View.Group.cs)
@@ -175,6 +177,7 @@ namespace DCE_Manager
                 List<Map_Drawing> list;
                 if (_shownGroups.Contains(group) && _drawingGroups.TryGetValue(group, out list))
                 {
+                    if (group == "camp") DrawZoneHatch(g);
                     DrawGroup(g, list);
                     if (group == "aaa") DrawAaaHatch(g);
                 }
